@@ -1,0 +1,124 @@
+/*
+ * game.h - the rules of Neon Snake (no graphics, no sound, no keyboard).
+ *
+ * Everything the game knows lives inside the Game struct, and every function
+ * receives a pointer to it. There are NO global variables in this project.
+ * Because this module never touches Raylib, it can be tested on its own and
+ * the same code runs in a desktop window or in a web browser.
+ */
+#ifndef GAME_H
+#define GAME_H
+
+#include <stdbool.h>
+
+/* ------------------------------------------------------------------------- */
+/* Tunable constants. Change these during the live-edit part of the video.   */
+/* ------------------------------------------------------------------------- */
+#define MIN_SIZE            5     /* required minimum map width / height      */
+#define MAX_WIDTH           40    /* keeps cells a readable size on screen    */
+#define MAX_HEIGHT          25
+
+#define BASE_TICK_MS        170   /* delay between moves at level 1 (ms)      */
+#define TICK_STEP_PER_LEVEL 15    /* each level makes the game this much faster */
+#define MIN_TICK_MS         60    /* the game never gets faster than this     */
+
+#define SPEED_BOOST_TICKS   40    /* how long a Speed Booster lasts (moves)   */
+#define SPEED_BOOST_DIVISOR 2     /* tick delay is divided by this while boosted */
+#define SHRINK_AMOUNT       3     /* segments removed by a Size Reducer       */
+#define MIN_SNAKE_LENGTH    2     /* the Size Reducer never shrinks below this */
+#define MAX_LIVES           3     /* Extra Life is capped at this many lives  */
+
+#define SPECIAL_FOOD_PERCENT 20   /* chance (%) that new food is a booster food */
+#define FOOD_POINTS          10   /* points for normal food (times the level) */
+#define SPECIAL_POINTS       25   /* points for booster food (times the level) */
+
+#define FOODS_PER_LEVEL     5     /* level up after this many foods           */
+#define OBSTACLES_PER_LEVEL 3     /* extra obstacles added at each level up   */
+#define WIN_FOODS           30    /* eat this many foods to win               */
+
+/* ------------------------------------------------------------------------- */
+/* Types                                                                     */
+/* ------------------------------------------------------------------------- */
+
+/* What can be stored in one cell of the map. */
+typedef enum {
+    CELL_EMPTY,
+    CELL_WALL,      /* obstacle */
+    CELL_SNAKE,
+    CELL_FOOD,      /* normal food */
+    CELL_SPECIAL    /* booster food: gives a random booster */
+} Cell;
+
+typedef enum { DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT } Dir;
+
+typedef enum { BOOST_SPEED, BOOST_SHRINK, BOOST_LIFE } Booster;
+
+typedef enum { STATE_RUNNING, STATE_WON, STATE_LOST } State;
+
+typedef struct {
+    int x;
+    int y;
+} Point;
+
+/*
+ * Things that happened during the last game_step(). The screen and sound code
+ * read these flags to decide which effect to show. (Bit flags: combine with |.)
+ */
+#define EV_EAT      (1u << 0)   /* ate normal food                           */
+#define EV_SPECIAL  (1u << 1)   /* ate booster food                          */
+#define EV_SPEED    (1u << 2)   /* Speed Booster was applied                 */
+#define EV_SHRINK   (1u << 3)   /* Size Reducer was applied                  */
+#define EV_LIFE     (1u << 4)   /* Extra Life was applied                    */
+#define EV_BOUNCE   (1u << 5)   /* a spare life saved the snake              */
+#define EV_LEVEL    (1u << 6)   /* level went up                             */
+#define EV_DIE      (1u << 7)   /* the snake died                            */
+#define EV_WIN      (1u << 8)   /* the player won                            */
+
+typedef struct {
+    /* --- map --- */
+    int width;
+    int height;
+    Cell **grid;            /* height rows, each row has width cells (malloc'ed) */
+
+    /* --- snake: a ring buffer of body segments --- */
+    Point *body;            /* malloc'ed, capacity = width * height              */
+    int capacity;
+    int head;               /* index of the head inside body[]                   */
+    int length;             /* number of segments currently used                 */
+    Dir dir;                /* direction the snake is moving now                 */
+    Dir queue[2];           /* turns the player pressed but that are not used yet */
+    int queue_len;
+
+    /* --- game progress --- */
+    State state;
+    int score;
+    int high_score;
+    int level;
+    int foods_eaten;
+    int lives;
+    int speed_ticks_left;   /* >0 while a Speed Booster is active                */
+    char message[64];       /* one line of feedback shown on the screen          */
+
+    /* --- results of the last step, for effects --- */
+    unsigned events;        /* EV_* flags                                        */
+    Point event_cell;       /* where the snake's head was when it happened       */
+} Game;
+
+/* ------------------------------------------------------------------------- */
+/* Public functions                                                          */
+/* ------------------------------------------------------------------------- */
+
+/* Allocate the map for the given size. Returns false if malloc fails. */
+bool game_create(Game *g, int width, int height);
+
+/* Free everything game_create() allocated. Safe to call twice. */
+void game_destroy(Game *g);
+
+/* Start a fresh round on the already allocated map (keeps high_score). */
+void game_reset(Game *g);
+
+/* Read-only helpers for drawing. */
+Point game_segment(const Game *g, int i);   /* 0 = head, length-1 = tail */
+bool game_in_bounds(const Game *g, int x, int y);
+
+#endif /* GAME_H */
