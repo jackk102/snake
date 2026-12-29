@@ -117,6 +117,15 @@ void game_destroy(Game *g);
 /* Start a fresh round on the already allocated map (keeps high_score). */
 void game_reset(Game *g);
 
+/* Remember a turn; it is applied at the start of the next step. */
+void game_queue_turn(Game *g, Dir d);
+
+/* Advance the game by exactly one move. */
+void game_step(Game *g);
+
+/* Milliseconds to wait between two moves right now. */
+int game_tick_ms(const Game *g);
+
 /* Read-only helpers for drawing. */
 Point game_segment(const Game *g, int i);   /* 0 = head, length-1 = tail */
 bool game_in_bounds(const Game *g, int x, int y);

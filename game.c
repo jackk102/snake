@@ -41,6 +41,30 @@ Point game_segment(const Game *g, int i)
 }
 
 static Point snake_head(const Game *g) { return g->body[g->head]; }
+static Point snake_tail(const Game *g) { return game_segment(g, g->length - 1); }
+
+/* Unit step for each direction. */
+static Point dir_delta(Dir d)
+{
+    static const Point deltas[] = { {0, -1}, {-1, 0}, {0, 1}, {1, 0} };
+    return deltas[d];
+}
+
+static bool is_opposite(Dir a, Dir b)
+{
+    return ((int)a + 2) % 4 == (int)b;
+}
+
+/* How long to wait between two moves (milliseconds). */
+int game_tick_ms(const Game *g)
+{
+    int ms = BASE_TICK_MS - (g->level - 1) * TICK_STEP_PER_LEVEL;
+    if (ms < MIN_TICK_MS)
+        ms = MIN_TICK_MS;
+    if (g->speed_ticks_left > 0)
+        ms /= SPEED_BOOST_DIVISOR;
+    return ms;
+}
 
 /* ------------------------------------------------------------------------- */
 /* Map system (malloc / free)                                                */
@@ -168,6 +192,116 @@ static void snake_init(Game *g)
     }
     g->dir = DIR_RIGHT;
     g->queue_len = 0;
+}
+
+/* Add a new head segment in front of the current head. */
+static void snake_push_head(Game *g, Point p)
+{
+    g->head = (g->head + 1) % g->capacity;
+    g->body[g->head] = p;
+    g->length++;
+    g->grid[p.y][p.x] = CELL_SNAKE;
+}
+
+/* Remove the tail segment and free its cell. */
+static void snake_pop_tail(Game *g)
+{
+    Point t = snake_tail(g);
+    g->grid[t.y][t.x] = CELL_EMPTY;
+    g->length--;
+}
+
+/*
+ * The player may press two keys within one move (for example "up" then "left"
+ * to make a U-turn). Keep up to two turns in a tiny queue so none are lost.
+ * A turn that repeats the last direction or reverses it is ignored, because
+ * reversing would send the head straight into the neck.
+ */
+void game_queue_turn(Game *g, Dir d)
+{
+    Dir last = (g->queue_len > 0) ? g->queue[g->queue_len - 1] : g->dir;
+
+    if (d == last || is_opposite(d, last))
+        return;
+    if (g->queue_len < 2)
+        g->queue[g->queue_len++] = d;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Levels, collisions, one game step                                         */
+/* ------------------------------------------------------------------------- */
+
+/* Would moving the head to (x, y) be fatal? The tail cell is safe because the
+ * tail moves away in the same step (food never sits on the snake, so the snake
+ * does not grow on that move). */
+static bool is_deadly(const Game *g, int x, int y)
+{
+    if (!game_in_bounds(g, x, y))
+        return true;
+    Cell c = g->grid[y][x];
+    if (c == CELL_WALL)
+        return true;
+    if (c == CELL_SNAKE) {
+        Point t = snake_tail(g);
+        return !(t.x == x && t.y == y);
+    }
+    return false;
+}
+
+/* Advance the game by one move. */
+void game_step(Game *g)
+{
+    g->events = 0;
+    if (g->state != STATE_RUNNING)
+        return;
+
+    /* Use the oldest queued turn (if any) as the direction for this move. */
+    if (g->queue_len > 0) {
+        g->dir = g->queue[0];
+        g->queue[0] = g->queue[1];
+        g->queue_len--;
+    }
+
+    Point head = snake_head(g);
+    g->event_cell = head;
+    Point d = dir_delta(g->dir);
+    int nx = head.x + d.x;
+    int ny = head.y + d.y;
+
+    if (is_deadly(g, nx, ny)) {
+        g->state = STATE_LOST;
+        g->events |= EV_DIE;
+        set_message(g, "You crashed!");
+        return;
+    }
+
+    Cell target = g->grid[ny][nx];
+    bool ate = (target == CELL_FOOD || target == CELL_SPECIAL);
+
+    if (!ate)
+        snake_pop_tail(g);                /* normal move: tail follows head     */
+    snake_push_head(g, (Point){ nx, ny });
+    g->event_cell = (Point){ nx, ny };
+
+    if (g->speed_ticks_left > 0) {
+        g->speed_ticks_left--;
+        if (g->speed_ticks_left == 0)
+            set_message(g, "Speed boost ended.");
+    }
+
+    if (ate) {
+        g->foods_eaten++;
+        g->score += (target == CELL_SPECIAL ? SPECIAL_POINTS : FOOD_POINTS) * g->level;
+        g->events |= (target == CELL_SPECIAL) ? EV_SPECIAL : EV_EAT;
+        set_message(g, target == CELL_SPECIAL ? "Booster food! (boosters come in stage 3)" : "Yum!");
+        if (g->foods_eaten >= WIN_FOODS) {
+            g->state = STATE_WON;
+            g->events |= EV_WIN;
+            set_message(g, "You ate everything. You win!");
+            return;
+        }
+        spawn_food(g);
+    }
 }
 
 /* ------------------------------------------------------------------------- */
