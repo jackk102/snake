@@ -463,6 +463,18 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt)
         for (int x = 0; x < g->width; x++) {
             Color c = ((x + y) % 2 == 0) ? (Color){ 18, 22, 52, 255 } : (Color){ 23, 28, 62, 255 };
             DrawRectangle(l.ox + x * l.cell, l.oy + y * l.cell, l.cell, l.cell, c);
+            {                               /* very light pattern inside every square */
+                int cx = l.ox + x * l.cell + l.cell / 2;
+                int cy = l.oy + y * l.cell + l.cell / 2;
+                Color p = Fade((Color){ 140, 170, 255, 255 }, 0.10f);
+
+                if (((x + y) % 2) == 0) {           /* small dot */
+                    DrawCircle(cx, cy, 1.6f, p);
+                } else {                            /* tiny plus sign */
+                    DrawRectangle(cx - 3, cy, 7, 1, p);
+                    DrawRectangle(cx, cy - 3, 1, 7, p);
+                }
+            }
         }
     }
     draw_floor_space(g, &l, time, lt);
@@ -521,7 +533,7 @@ void render_menu(const char *width_text, const char *height_text, int field,
 
     if (error != NULL && error[0] != '\0')
         draw_centered(error, SCREEN_W / 2, 304, 20, (Color){ 255, 110, 110, 255 });
-    draw_centered("Type numbers   |   TAB or UP/DOWN: switch box   |   LEFT/RIGHT: change   |   ENTER: start",
+    draw_centered("Type numbers   |   TAB or LEFT/RIGHT: switch box   |   UP/DOWN: change   |   ENTER: start",
                   SCREEN_W / 2, 336, 16, (Color){ 140, 150, 190, 255 });
 
     /* legend */

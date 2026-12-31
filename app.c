@@ -156,11 +156,11 @@ static void menu_update(App *app, const Input *in)
     }
     if (in->backspace && len > 0)
         box[len - 1] = '\0';
-    if (in->tab || in->up || in->down)
+    if (in->tab || in->left || in->right)
         app->field = 1 - app->field;
-    if (in->left)
+    if (in->down)
         menu_change_value(app, -1);
-    if (in->right)
+    if (in->up)
         menu_change_value(app, +1);
     if (in->enter)
         menu_try_start(app);
