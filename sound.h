@@ -1,32 +1,48 @@
 /*
- * sound.h - sound effects and background music.
+ * sound.h - sound effects and music playback.
  *
- * There are no audio files: every sound is generated in code from simple
- * waves (square / sine / noise), so the game needs no assets and works the
- * same on the desktop and in a web page.
+ * There are no audio files: sound effects are generated from simple waves,
+ * and songs come from music.c. Everything is created in code, so the game
+ * needs no assets and works the same on the desktop and in a web page.
  */
 #ifndef SOUND_H
 #define SOUND_H
 
 #include <stdbool.h>
 
+#include "music.h"
 #include "raylib.h"
 
 typedef struct {
-    bool ready;      /* false if no audio device exists: all calls do nothing */
+    bool ready;                     /* false if no audio device exists: all calls do nothing */
     bool muted;
     Sound eat, special, speed, shrink, life, bounce, level, die, win;
-    Sound music;
+    Sound hit_don, hit_ka;          /* drum sounds for the rhythm mode            */
+
+    Sound songs[SONG_COUNT];        /* songs are rendered the first time they are needed */
+    bool song_loaded[SONG_COUNT];
+    int current;                    /* song that is playing now, or -1            */
 } Sfx;
 
-/* Build all sounds. Call after InitAudioDevice(). */
+/* Build the sound effects. Call after InitAudioDevice(). */
 void sfx_init(Sfx *s);
 
 /* Play the most important sound for the EV_* flags returned by game_step(). */
 void sfx_play_events(Sfx *s, unsigned events);
 
-/* Keep the background music looping while `playing` is true. */
-void sfx_music_update(Sfx *s, bool playing);
+/* Drum sounds for the rhythm mode. */
+void sfx_play_drum(Sfx *s, int note_type);
+
+/*
+ * Keep `song` looping (call every frame). Pass -1 for silence.
+ * Returns true if the song (re)started during this call.
+ */
+bool sfx_music_loop(Sfx *s, int song);
+
+/* Play a song once from the beginning. */
+void sfx_music_once(Sfx *s, int song);
+
+void sfx_music_stop(Sfx *s);
 
 void sfx_toggle_mute(Sfx *s);
 void sfx_shutdown(Sfx *s);

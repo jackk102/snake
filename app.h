@@ -47,6 +47,10 @@ typedef struct {
 
     Fx fx;
     Sfx sfx;
+
+    int song;                     /* song that should be playing, or -1        */
+    float music_origin;           /* value of `time` when that song (re)started */
+    Lights lights;                /* stage lights that follow the music's beat  */
 } App;
 
 /* Call after InitWindow() and InitAudioDevice(). Returns false on failure. */

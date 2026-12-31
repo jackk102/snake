@@ -5,6 +5,7 @@
  */
 #include "app.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -244,12 +245,62 @@ static void over_update(App *app, const Input *in)
 }
 
 /* ------------------------------------------------------------------------- */
+/* Music and lights                                                          */
+/* ------------------------------------------------------------------------- */
+
+/* Which song belongs to which screen (-1 = silence). */
+static int song_for_screen(Screen screen)
+{
+    switch (screen) {
+    case SCREEN_MENU:
+    case SCREEN_OVER:  return SONG_MENU;
+    case SCREEN_PLAY:
+    case SCREEN_PAUSE: return SONG_PLAY;
+    default:           return -1;
+    }
+}
+
+/*
+ * Keep the right song playing and work out where we are inside the beat.
+ * The beat clock is "virtual": it is the time since the song started, so the
+ * lights keep flashing even when the sound is muted or no audio device exists.
+ */
+static void update_music_and_lights(App *app)
+{
+    int want = song_for_screen(app->screen);
+    bool restarted = sfx_music_loop(&app->sfx, want);
+    const SongDef *def = (want >= 0) ? music_song(want) : NULL;
+
+    if (want != app->song) {                    /* a new song begins now */
+        app->song = want;
+        app->music_origin = app->time;
+    } else if (restarted) {                     /* the song looped: re-sync */
+        app->music_origin = app->time;
+    } else if (def != NULL && app->time - app->music_origin >= music_length_sec(def)) {
+        app->music_origin += music_length_sec(def);     /* silent loop (muted) */
+    }
+
+    float bpm = (def != NULL) ? (float)def->bpm : 100.0f;
+    float beats = (app->time - app->music_origin) * bpm / 60.0f;
+
+    app->lights.phase = beats - floorf(beats);
+    app->lights.pulse = powf(1.0f - app->lights.phase, 2.5f);
+
+    bool in_game = (app->screen == SCREEN_PLAY || app->screen == SCREEN_PAUSE || app->screen == SCREEN_OVER);
+    float hue = 190.0f;                         /* cyan; every level shifts the color */
+    if (in_game && app->game_ready)
+        hue += (float)(app->game.level - 1) * 40.0f;
+    app->lights.hue = fmodf(hue, 360.0f);
+}
+
+/* ------------------------------------------------------------------------- */
 /* Public functions                                                          */
 /* ------------------------------------------------------------------------- */
 
 bool app_init(App *app)
 {
     memset(app, 0, sizeof *app);
+    app->song = -2;                             /* "nothing yet": the first update starts the clock */
     snprintf(app->text[0], sizeof app->text[0], "%d", 20);
     snprintf(app->text[1], sizeof app->text[1], "%d", 14);
     app->screen = SCREEN_MENU;
@@ -266,19 +317,19 @@ static void draw_screen(const App *app)
     switch (app->screen) {
     case SCREEN_MENU:
         render_menu(app->text[0], app->text[1], app->field, app->error, app->high_score,
-                    app->sfx.ready, app->sfx.muted, app->time);
+                    app->sfx.ready, app->sfx.muted, app->time, &app->lights);
         break;
     case SCREEN_PLAY:
-        render_game(&app->game, &app->fx, app->time);
+        render_game(&app->game, &app->fx, app->time, &app->lights);
         break;
     case SCREEN_PAUSE:
-        render_game(&app->game, &app->fx, app->time);
+        render_game(&app->game, &app->fx, app->time, &app->lights);
         render_overlay("PAUSED", "Take a breath.", "P: resume     Q: back to menu", (Color){ 0, 220, 255, 255 });
         break;
     case SCREEN_OVER: {
         const Game *g = &app->game;
         bool won = (g->state == STATE_WON);
-        render_game(g, &app->fx, app->time);
+        render_game(g, &app->fx, app->time, &app->lights);
         snprintf(line1, sizeof line1, "Score %d   Level %d   Length %d%s", g->score, g->level, g->length,
                  app->new_record ? "   NEW HIGH SCORE!" : "");
         render_overlay(won ? "YOU WIN!" : "GAME OVER", line1,
@@ -287,7 +338,7 @@ static void draw_screen(const App *app)
         break;
     }
     case SCREEN_BYE:
-        render_bye(app->time);
+        render_bye(app->time, &app->lights);
         break;
     }
 }
@@ -319,7 +370,7 @@ void app_frame(App *app, const Input *in, float dt)
     case SCREEN_BYE:
         break;
     }
-    sfx_music_update(&app->sfx, app->screen == SCREEN_PLAY);
+    update_music_and_lights(app);
 
     BeginDrawing();
     draw_screen(app);

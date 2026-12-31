@@ -1,5 +1,5 @@
 /*
- * sound.c - generates every sound with math. See sound.h.
+ * sound.c - sound effects (synthesized) and music playback. See sound.h.
  *
  * AI DISCLOSURE: written with the help of Claude (Anthropic). The synth()
  * function is the most AI-assisted part of this file.
@@ -13,6 +13,7 @@
 #include "game.h"
 
 #define SAMPLE_RATE 22050
+#define MUSIC_VOLUME 0.55f
 
 typedef enum { WAVE_SQUARE, WAVE_SINE, WAVE_NOISE } WaveShape;
 
@@ -38,6 +39,7 @@ static Sound synth(const float *freqs, int count, float note_sec,
     if (samples == NULL)
         return empty;
 
+    unsigned noise = 12345u;                /* private noise generator */
     float phase = 0.0f;
     for (int n = 0; n < count; n++) {
         for (int i = 0; i < per_note; i++) {
@@ -49,12 +51,16 @@ static Sound synth(const float *freqs, int count, float note_sec,
             phase += freq / (float)SAMPLE_RATE;
             if (phase >= 1.0f)
                 phase -= 1.0f;
-            if (shape == WAVE_SQUARE)
+            if (shape == WAVE_SQUARE) {
                 v = (phase < 0.5f) ? 1.0f : -1.0f;
-            else if (shape == WAVE_SINE)
+            } else if (shape == WAVE_SINE) {
                 v = sinf(6.2831853f * phase);
-            else
-                v = (float)rand() / (float)RAND_MAX * 2.0f - 1.0f;
+            } else {
+                noise ^= noise << 13;
+                noise ^= noise >> 17;
+                noise ^= noise << 5;
+                v = (float)(noise & 0xFFFF) / 32768.0f - 1.0f;
+            }
             samples[n * per_note + i] = (short)(v * envelope * volume * 32767.0f);
         }
     }
@@ -75,6 +81,7 @@ static Sound synth(const float *freqs, int count, float note_sec,
 void sfx_init(Sfx *s)
 {
     memset(s, 0, sizeof *s);
+    s->current = -1;
     s->ready = IsAudioDeviceReady();
     if (!s->ready)
         return;
@@ -88,11 +95,8 @@ void sfx_init(Sfx *s)
     static const float level[]   = { 523, 659, 784, 1047 };
     static const float die[]     = { 440, 330, 220, 110 };
     static const float win[]     = { 523, 659, 784, 1047, 784, 1047 };
-    /* Background music: an 8-bit arpeggio in A minor, 16 notes, loops forever. */
-    static const float song[]    = { 220.00f, 329.63f, 440.00f, 329.63f,
-                                     261.63f, 392.00f, 523.25f, 392.00f,
-                                     196.00f, 293.66f, 392.00f, 293.66f,
-                                     246.94f, 369.99f, 493.88f, 369.99f };
+    static const float don[]     = { 180 };       /* deep drum: the center of the taiko */
+    static const float ka[]      = { 900 };       /* sharp click: the rim               */
 
     s->eat     = synth(eat,     2, 0.06f, WAVE_SQUARE, 0.35f,  0.0f);
     s->special = synth(special, 3, 0.06f, WAVE_SQUARE, 0.35f,  0.0f);
@@ -103,7 +107,8 @@ void sfx_init(Sfx *s)
     s->level   = synth(level,   4, 0.09f, WAVE_SQUARE, 0.35f,  0.0f);
     s->die     = synth(die,     4, 0.18f, WAVE_SQUARE, 0.40f, -0.3f);
     s->win     = synth(win,     6, 0.11f, WAVE_SINE,   0.55f,  0.0f);
-    s->music   = synth(song,   16, 0.20f, WAVE_SQUARE, 0.10f,  0.0f);
+    s->hit_don = synth(don,     1, 0.14f, WAVE_SINE,   0.90f, -0.45f);
+    s->hit_ka  = synth(ka,      1, 0.07f, WAVE_NOISE,  0.45f,  0.0f);
 }
 
 /* Play the single most important sound for this step. */
@@ -123,14 +128,81 @@ void sfx_play_events(Sfx *s, unsigned events)
     else if (events & EV_EAT)     PlaySound(s->eat);
 }
 
-void sfx_music_update(Sfx *s, bool playing)
+void sfx_play_drum(Sfx *s, int note_type)
 {
     if (!s->ready || s->muted)
         return;
-    if (playing && !IsSoundPlaying(s->music))
-        PlaySound(s->music);
-    else if (!playing && IsSoundPlaying(s->music))
-        StopSound(s->music);
+    PlaySound(note_type == NOTE_DON ? s->hit_don : s->hit_ka);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Music                                                                     */
+/* ------------------------------------------------------------------------- */
+
+/* Render a song into a Sound the first time it is needed. */
+static bool load_song(Sfx *s, int id)
+{
+    if (s->song_loaded[id])
+        return true;
+
+    const SongDef *def = music_song(id);
+    int frames = 0;
+    short *samples = (def != NULL) ? music_render(def, &frames) : NULL;
+    if (samples == NULL)
+        return false;
+
+    Wave wave;
+    memset(&wave, 0, sizeof wave);
+    wave.frameCount = (unsigned int)frames;
+    wave.sampleRate = MUSIC_RATE;
+    wave.sampleSize = 16;
+    wave.channels = 1;
+    wave.data = samples;
+    s->songs[id] = LoadSoundFromWave(wave);
+    free(samples);
+    SetSoundVolume(s->songs[id], MUSIC_VOLUME);
+    s->song_loaded[id] = true;
+    return true;
+}
+
+void sfx_music_stop(Sfx *s)
+{
+    if (s->ready && s->current >= 0)
+        StopSound(s->songs[s->current]);
+    s->current = -1;
+}
+
+bool sfx_music_loop(Sfx *s, int song)
+{
+    if (!s->ready || s->muted)
+        return false;
+
+    if (song < 0) {                         /* silence wanted */
+        sfx_music_stop(s);
+        return false;
+    }
+    if (song != s->current) {               /* a different song: switch */
+        sfx_music_stop(s);
+        if (!load_song(s, song))
+            return false;
+        PlaySound(s->songs[song]);
+        s->current = song;
+        return true;
+    }
+    if (!IsSoundPlaying(s->songs[song])) {  /* the song ended: start it again */
+        PlaySound(s->songs[song]);
+        return true;
+    }
+    return false;
+}
+
+void sfx_music_once(Sfx *s, int song)
+{
+    sfx_music_stop(s);
+    if (!s->ready || s->muted || song < 0 || !load_song(s, song))
+        return;
+    PlaySound(s->songs[song]);
+    s->current = song;
 }
 
 void sfx_toggle_mute(Sfx *s)
@@ -139,7 +211,7 @@ void sfx_toggle_mute(Sfx *s)
         return;
     s->muted = !s->muted;
     if (s->muted)
-        StopSound(s->music);
+        sfx_music_stop(s);
 }
 
 void sfx_shutdown(Sfx *s)
@@ -155,6 +227,10 @@ void sfx_shutdown(Sfx *s)
     UnloadSound(s->level);
     UnloadSound(s->die);
     UnloadSound(s->win);
-    UnloadSound(s->music);
+    UnloadSound(s->hit_don);
+    UnloadSound(s->hit_ka);
+    for (int i = 0; i < SONG_COUNT; i++)
+        if (s->song_loaded[i])
+            UnloadSound(s->songs[i]);
     s->ready = false;
 }

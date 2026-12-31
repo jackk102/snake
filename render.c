@@ -139,7 +139,41 @@ static void draw_particles(const Fx *fx)
 /* Background                                                                */
 /* ------------------------------------------------------------------------- */
 
-void render_background(float time)
+/* Draw a filled triangle no matter which way its corners are ordered. */
+static void draw_tri(Vector2 a, Vector2 b, Vector2 c, Color color)
+{
+    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+
+    if (cross > 0.0f)
+        DrawTriangle(a, c, b, color);       /* corners were the other way round */
+    else
+        DrawTriangle(a, b, c, color);
+}
+
+/*
+ * Stage lights: soft colored beams that swing from the top of the screen.
+ * They are drawn with ADDITIVE blending (colors add up like real light) and
+ * get brighter on every beat.
+ */
+static void draw_beams(float time, const Lights *lt)
+{
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (int i = 0; i < 5; i++) {
+        float ax = (float)SCREEN_W * (0.1f + 0.2f * (float)i);
+        float angle = sinf(time * 0.6f + (float)i * 1.9f) * 0.45f;     /* the beam swings */
+        float spread = 0.10f + 0.04f * lt->pulse;
+        float len = (float)SCREEN_H * 1.2f;
+        Vector2 apex = { ax, -20.0f };
+        Vector2 left = { ax + sinf(angle - spread) * len, -20.0f + cosf(angle - spread) * len };
+        Vector2 right = { ax + sinf(angle + spread) * len, -20.0f + cosf(angle + spread) * len };
+        Color c = ColorFromHSV(fmodf(lt->hue + (float)i * 45.0f, 360.0f), 0.75f, 1.0f);
+
+        draw_tri(apex, left, right, Fade(c, 0.05f + 0.10f * lt->pulse));
+    }
+    EndBlendMode();
+}
+
+void render_background(float time, const Lights *lt)
 {
     ClearBackground((Color){ 10, 12, 32, 255 });
     DrawRectangleGradientV(0, 0, SCREEN_W, SCREEN_H,
@@ -150,6 +184,7 @@ void render_background(float time)
         float a = 0.25f + 0.25f * sinf(time * 1.6f + (float)i);
         DrawCircle(x, y, (i % 5 == 0) ? 2.0f : 1.0f, Fade(WHITE, a));
     }
+    draw_beams(time, lt);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -281,20 +316,43 @@ static void draw_snake(const Game *g, const Layout *l)
     }
 }
 
-void render_game(const Game *g, const Fx *fx, float time)
+/* A soft glow around the snake's head, like the head is a lamp. */
+static void draw_head_light(const Game *g, const Layout *l, const Lights *lt)
+{
+    Point h = game_segment(g, 0);
+    float cx = (float)(l->ox + h.x * l->cell) + (float)l->cell / 2.0f;
+    float cy = (float)(l->oy + h.y * l->cell) + (float)l->cell / 2.0f;
+    Color c = { 90, 255, 170, 255 };
+    float strength = 0.022f + 0.03f * lt->pulse;
+
+    /* Many faint circles on top of each other look like a smooth glow. */
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (int k = 0; k < 9; k++)
+        DrawCircle((int)cx, (int)cy, (float)l->cell * (0.8f + 0.4f * (float)k), Fade(c, strength));
+    EndBlendMode();
+}
+
+void render_game(const Game *g, const Fx *fx, float time, const Lights *lt)
 {
     Layout l = layout_compute(g);
     char hint[96];
+    Color glow = ColorFromHSV(lt->hue, 0.85f, 1.0f);
 
-    render_background(time);
+    render_background(time, lt);
 
     if (fx->shake > 0.0f) {                 /* screen shake moves only the map */
         l.ox += (int)(sinf(time * 90.0f) * fx->shake * 9.0f);
         l.oy += (int)(cosf(time * 77.0f) * fx->shake * 9.0f);
     }
 
-    /* map frame */
-    DrawRectangle(l.ox - 6, l.oy - 6, l.cell * g->width + 12, l.cell * g->height + 12, (Color){ 0, 220, 255, 60 });
+    /* map frame: the glow breathes with the beat */
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawRectangle(l.ox - 14, l.oy - 14, l.cell * g->width + 28, l.cell * g->height + 28,
+                  Fade(glow, 0.05f + 0.10f * lt->pulse));
+    DrawRectangle(l.ox - 8, l.oy - 8, l.cell * g->width + 16, l.cell * g->height + 16,
+                  Fade(glow, 0.12f + 0.25f * lt->pulse));
+    EndBlendMode();
+    DrawRectangle(l.ox - 6, l.oy - 6, l.cell * g->width + 12, l.cell * g->height + 12, Fade(glow, 0.55f));
     DrawRectangle(l.ox - 3, l.oy - 3, l.cell * g->width + 6, l.cell * g->height + 6, (Color){ 4, 6, 20, 255 });
 
     for (int y = 0; y < g->height; y++) {   /* checkerboard floor */
@@ -308,6 +366,7 @@ void render_game(const Game *g, const Fx *fx, float time)
             draw_cell_contents(g, &l, x, y, time);
 
     draw_snake(g, &l);
+    draw_head_light(g, &l, lt);
     draw_particles(fx);
     draw_hud(g, time);
 
@@ -338,14 +397,15 @@ static void draw_input_box(int x, int y, const char *label, const char *value, b
 }
 
 void render_menu(const char *width_text, const char *height_text, int field,
-                 const char *error, int high_score, bool muted_known, bool muted, float time)
+                 const char *error, int high_score, bool muted_known, bool muted,
+                 float time, const Lights *lt)
 {
     char text[64];
 
-    render_background(time);
+    render_background(time, lt);
 
-    /* title with a gentle glow */
-    draw_centered("NEON SNAKE", SCREEN_W / 2 + 3, 63, 84, Fade((Color){ 0, 220, 255, 255 }, 0.35f));
+    /* title: the glow behind it flashes on the beat */
+    draw_centered("NEON SNAKE", SCREEN_W / 2 + 3, 63, 84, Fade((Color){ 0, 220, 255, 255 }, 0.25f + 0.45f * lt->pulse));
     draw_centered("NEON SNAKE", SCREEN_W / 2, 60, 84, (Color){ 120, 255, 170, 255 });
     draw_centered("Eat food. Dodge obstacles. Survive.", SCREEN_W / 2, 154, 22, (Color){ 190, 200, 240, 255 });
 
@@ -390,9 +450,9 @@ void render_overlay(const char *title, const char *line1, const char *line2, Col
     draw_centered(line2, SCREEN_W / 2, SCREEN_H / 2 + 52, 20, (Color){ 150, 160, 205, 255 });
 }
 
-void render_bye(float time)
+void render_bye(float time, const Lights *lt)
 {
-    render_background(time);
+    render_background(time, lt);
     draw_centered("Thanks for playing!", SCREEN_W / 2, SCREEN_H / 2 - 40, 56, (Color){ 120, 255, 170, 255 });
     draw_centered("Close this window or refresh the page to play again.", SCREEN_W / 2, SCREEN_H / 2 + 36, 22,
                   (Color){ 190, 200, 240, 255 });

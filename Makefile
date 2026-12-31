@@ -4,8 +4,8 @@
 #   make run    build and run it
 #   make clean
 
-SRC     = main.c app.c game.c render.c sound.c
-HEADERS = app.h game.h render.h sound.h
+SRC     = main.c app.c game.c render.c sound.c music.c
+HEADERS = app.h game.h render.h sound.h music.h
 CFLAGS ?= -std=c11 -Wall -Wextra -O2
 RAYLIB ?= deps/raylib/src
 
