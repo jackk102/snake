@@ -19,6 +19,7 @@ typedef enum {
     SONG_MARKET,                    /* time with their beat                      */
     SONG_TURBO,
     SONG_BOSS,                      /* the Demon King's theme (not in the song menu) */
+    SONG_BOSS2,                     /* the Demon Engineer's theme (not in the song menu) */
     SONG_COUNT
 } SongId;
 

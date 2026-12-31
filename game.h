@@ -53,15 +53,25 @@
 
 /* Hidden boss level: reach BOSS_SCORE points and the snake wanders into the Demon King's land. */
 #ifndef BOSS_SCORE
-#define BOSS_SCORE          500   /* total score that triggers the hidden level (testing: make run BOSS_SCORE=60) */
+#define BOSS_SCORE          300   /* total score that triggers the hidden level */
 #endif
 #define BOSS_SWORDS         8     /* swords lying on the ground: collect them ALL to beat the boss */
 #define BOSS_LIVES          3     /* hearts the snake has in the boss level   */
 #define BOSS_PULSES         3     /* the Demon King's fire: beat obstacles    */
 #define SWORD_POINTS        50    /* points for one sword                     */
 #define BOSS_REWARD         100   /* bonus points for defeating the Demon King */
+#define BOSS_TICK_PERCENT   85    /* the boss level is a little faster than normal (% of the normal delay) */
 #define BOSS_MIN_W          14    /* the boss arena is at least this big      */
 #define BOSS_MIN_H          10
+
+/* Second hidden level: the Demon King's older brother, the Demon Engineer. */
+#ifndef BOSS2_SCORE
+#define BOSS2_SCORE         500   /* total score that triggers the second hidden level */
+#endif
+#define BOSS2_WORD          "PROGRAMMING"   /* the letters lying on the map: collect them ALL */
+#define BOSS2_LETTERS       11              /* strlen(BOSS2_WORD)                             */
+#define LETTER_POINTS       30    /* points for one letter                    */
+#define BOSS2_REWARD        150   /* bonus points for defeating the Demon Engineer */
 
 /* ------------------------------------------------------------------------- */
 /* Types                                                                     */
@@ -74,7 +84,8 @@ typedef enum {
     CELL_SNAKE,
     CELL_FOOD,      /* normal food */
     CELL_SPECIAL,   /* booster food: gives a random booster */
-    CELL_SWORD      /* boss level only: collect all of them to win */
+    CELL_SWORD,     /* boss level 1 only: collect all of them to win */
+    CELL_LETTER     /* boss level 2 only: a letter of PROGRAMMING (see Game.letters) */
 } Cell;
 
 typedef enum { DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT } Dir;
@@ -109,6 +120,7 @@ typedef struct {
 #define EV_GHOST    (1u << 9)   /* Ghost mode was applied                    */
 #define EV_SLOW     (1u << 10)  /* Slow-mo was applied                       */
 #define EV_SWORD    (1u << 11)  /* picked up a sword (boss level)            */
+#define EV_LETTER   (1u << 12)  /* picked up a letter (second boss level)    */
 
 typedef struct {
     /* --- map --- */
@@ -139,9 +151,14 @@ typedef struct {
     int base_tick_ms;       /* delay between moves at level 1 (set from the speed choice)            */
 
     /* --- hidden boss level --- */
-    bool boss_level;        /* true while this Game is the boss arena            */
+    bool boss_level;        /* true while this Game is a boss arena (either one)  */
+    int boss_kind;          /* 0 = none, 1 = Demon King (swords), 2 = Demon Engineer (letters) */
     int swords_left;        /* swords still on the map; 0 = the Demon King falls */
     int swords_total;
+    int letters_left;       /* letters still on the map; 0 = the Demon Engineer falls */
+    int letters_total;
+    Point letter_pos[BOSS2_LETTERS];   /* where letter number i of PROGRAMMING lies            */
+    bool letter_got[BOSS2_LETTERS];    /* true once letter number i was collected              */
 
     /* --- beat obstacles: deadly only while pulse_on is true (set by the rhythm code) --- */
     Point pulses[MAX_PULSES];
@@ -176,6 +193,12 @@ void game_reset(Game *g);
  * them to win. Keeps nothing from the previous round.
  */
 void game_reset_boss(Game *g);
+
+/* The Demon Engineer's arena: the 11 letters of PROGRAMMING lie scattered on the map. */
+void game_reset_boss2(Game *g);
+
+/* Which letter number lies in this cell? Returns -1 if there is none. */
+int game_letter_at(const Game *g, int x, int y);
 
 /* Remember a turn; it is applied at the start of the next step. */
 void game_queue_turn(Game *g, Dir d);

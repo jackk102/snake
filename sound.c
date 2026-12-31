@@ -100,6 +100,10 @@ void sfx_init(Sfx *s)
     static const float sword[]   = { 1568, 2093, 2637 };   /* metal "ting"                       */
     static const float warning[] = { 440, 660, 440, 660, 440, 660 };   /* alarm siren                */
     static const float roar[]    = { 70, 60, 50 };         /* the Demon King's growl             */
+    static const float slash[]   = { 2400, 1800, 1200, 600 };   /* a fast whoosh down        */
+    static const float key[]     = { 1200, 1800 };        /* a typing click                      */
+    static const float glitch[]  = { 300, 1500, 200, 2000, 100 };   /* a digital glitch burst */
+    static const float fanfare[] = { 392, 523, 659, 784, 659, 784, 1047 };   /* victory jingle */
 
     s->eat     = synth(eat,     2, 0.06f, WAVE_SQUARE, 0.35f,  0.0f);
     s->special = synth(special, 3, 0.06f, WAVE_SQUARE, 0.35f,  0.0f);
@@ -115,6 +119,10 @@ void sfx_init(Sfx *s)
     s->sword   = synth(sword,   3, 0.06f, WAVE_SINE,   0.55f,  0.0f);
     s->warning = synth(warning, 6, 0.22f, WAVE_SQUARE, 0.30f,  0.25f);
     s->roar    = synth(roar,    3, 0.30f, WAVE_NOISE,  0.55f, -0.3f);
+    s->slash   = synth(slash,   4, 0.05f, WAVE_NOISE,  0.60f,  0.0f);
+    s->key     = synth(key,     2, 0.04f, WAVE_SQUARE, 0.40f,  0.0f);
+    s->glitch  = synth(glitch,  5, 0.06f, WAVE_NOISE,  0.55f,  0.0f);
+    s->fanfare = synth(fanfare, 7, 0.14f, WAVE_SQUARE, 0.35f,  0.0f);
 }
 
 /* Play the single most important sound for this step. */
@@ -126,6 +134,7 @@ void sfx_play_events(Sfx *s, unsigned events)
     if (events & EV_DIE)          PlaySound(s->die);
     else if (events & EV_WIN)     PlaySound(s->win);
     else if (events & EV_SWORD)   PlaySound(s->sword);
+    else if (events & EV_LETTER)  PlaySound(s->key);
     else if (events & EV_LEVEL)   PlaySound(s->level);
     else if (events & EV_BOUNCE)  PlaySound(s->bounce);
     else if (events & EV_SPEED)   PlaySound(s->speed);
@@ -144,6 +153,10 @@ void sfx_play_cue(Sfx *s, SfxCue cue)
     if (cue == CUE_WARNING)         PlaySound(s->warning);
     else if (cue == CUE_ROAR)       PlaySound(s->roar);
     else if (cue == CUE_SWORD_FALL) PlaySound(s->sword);
+    else if (cue == CUE_SLASH)      PlaySound(s->slash);
+    else if (cue == CUE_FANFARE)    PlaySound(s->fanfare);
+    else if (cue == CUE_GLITCH)     PlaySound(s->glitch);
+    else if (cue == CUE_KEY)        PlaySound(s->key);
 }
 
 void sfx_play_hit(Sfx *s, bool perfect)
@@ -250,6 +263,10 @@ void sfx_shutdown(Sfx *s)
     UnloadSound(s->sword);
     UnloadSound(s->warning);
     UnloadSound(s->roar);
+    UnloadSound(s->slash);
+    UnloadSound(s->fanfare);
+    UnloadSound(s->key);
+    UnloadSound(s->glitch);
     for (int i = 0; i < SONG_COUNT; i++)
         if (s->song_loaded[i])
             UnloadSound(s->songs[i]);

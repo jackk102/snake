@@ -32,7 +32,8 @@ static const SongDef SONGS[SONG_COUNT] = {
     { "Festival Lights",  70, 16,   5,  0,   0,   2,  0.18f },
     { "Night Market",     78, 20,   0,  2,   0,   2,  0.18f },
     { "Turbo Snake",     92, 24,  -2,  1,   1,   3,  0.16f },
-    { "Demon King",      88, 16,  -4,  2,   1,   3,  0.17f },
+    { "Demon King",     138, 16,  -3,  2,   1,   3,  0.19f },
+    { "Demon Engineer", 124, 16,   2,  1,   1,   3,  0.18f },
 };
 
 const SongDef *music_song(int id)

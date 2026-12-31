@@ -19,6 +19,8 @@ typedef struct {
     Sound eat, special, speed, shrink, life, bounce, level, die, win;
     Sound hit_don, hit_ka;          /* sounds for on-beat key presses             */
     Sound sword, warning, roar;     /* hidden boss level                          */
+    Sound key, glitch;              /* second boss: a typing click for a letter, a glitch burst */
+    Sound slash, fanfare;           /* the kill animation: the finishing cut, the victory jingle */
 
     Sound songs[SONG_COUNT];        /* songs are rendered the first time they are needed */
     bool song_loaded[SONG_COUNT];
@@ -32,7 +34,7 @@ void sfx_init(Sfx *s);
 void sfx_play_events(Sfx *s, unsigned events);
 
 /* Sounds for the boss cutscene. */
-typedef enum { CUE_WARNING, CUE_ROAR, CUE_SWORD_FALL } SfxCue;
+typedef enum { CUE_WARNING, CUE_ROAR, CUE_SWORD_FALL, CUE_SLASH, CUE_FANFARE, CUE_GLITCH, CUE_KEY } SfxCue;
 void sfx_play_cue(Sfx *s, SfxCue cue);
 
 /* Little drum sound when a key press is on the beat (deeper = PERFECT, higher = GOOD). */

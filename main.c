@@ -35,6 +35,9 @@ static Input read_input(void)
     in.tab   = IsKeyPressed(KEY_TAB);
     in.offset_dec = IsKeyPressed(KEY_LEFT_BRACKET);
     in.offset_inc = IsKeyPressed(KEY_RIGHT_BRACKET);
+    in.click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    in.mouse_x = GetMouseX();
+    in.mouse_y = GetMouseY();
     in.backspace = IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE);
 
     int ch;

@@ -11,6 +11,7 @@
 
 #include <stdbool.h>
 
+#include "boss.h"
 #include "game.h"
 #include "render.h"
 #include "sound.h"
@@ -28,6 +29,8 @@ typedef struct {
     bool offset_dec, offset_inc;  /* [ and ]: beat offset (fixes audio delay) */
     bool tab;                     /* Tab: switch menu box                     */
     bool backspace;
+    bool click;                   /* left mouse button pressed this frame (the SKIP button) */
+    int  mouse_x, mouse_y;        /* mouse position in game pixels            */
     int  digit;                   /* 0-9 typed this frame, or -1              */
 } Input;
 
@@ -44,11 +47,18 @@ typedef struct {
     /* hidden boss level: the normal game is parked in saved_game while the arena is in `game` */
     Game saved_game;
     bool saved_ready;             /* true while saved_game.grid is allocated  */
-    bool boss_done;               /* the boss level was already offered in this run */
+    bool boss_done;               /* the first boss level (Demon King) was already offered in this run  */
+    bool boss2_done;              /* the second boss level (Demon Engineer) was already offered         */
+    int boss_kind;                /* which boss arena is being played / was just played (1 or 2)         */
     bool boss_won;
     float scene_time;             /* seconds since the boss opening / ending began */
-    int cue_stage;                /* sound cues of the opening that were already played */
-    int sword_cues;
+    StoryKind story;              /* which story is on screen                      */
+    int story_page;               /* current page of the story (-1 = the WARNING animation) */
+    float page_time;              /* seconds since this page appeared              */
+    float story_time;             /* seconds since the story began                 */
+    float cue_clock;              /* page_time of the last frame, for sound cues   */
+    float frame_dt;               /* seconds of the current frame (the boss level moves the snake by time) */
+    float step_accum;             /* milliseconds collected towards the next move (boss level)            */
     Screen screen;
 
     char text[2][4];              /* the two menu boxes: width, height        */

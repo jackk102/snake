@@ -11,12 +11,6 @@ SRC     = main.c app.c game.c render.c sound.c music.c rhythm.c boss.c
 HEADERS = app.h game.h render.h sound.h music.h rhythm.h boss.h
 CFLAGS ?= -std=c11 -Wall -Wextra -O2
 
-# Quick test of the hidden boss level:  make run BOSS_SCORE=60
-ifdef BOSS_SCORE
-CFLAGS += -DBOSS_SCORE=$(BOSS_SCORE)
-.PHONY: snake
-endif
-
 # Desktop Raylib (built by ./setup.sh)
 RAYLIB  ?= deps/raylib/src
 # Browser Raylib (built by ./setup_web.sh)
@@ -35,11 +29,12 @@ snake: $(SRC) $(HEADERS)
 run: snake
 	./snake
 
-web: $(SRC) $(HEADERS)
+web: $(SRC) $(HEADERS) shell.html
 	mkdir -p web
 	emcc $(SRC) -o web/index.html -Os -Wall -I$(RAYLIB_WEB) $(RAYLIB_WEB)/libraylib.a \
 	    -DPLATFORM_WEB -s USE_GLFW=3 -s EXPORTED_RUNTIME_METHODS=ccall \
-	    --shell-file $(RAYLIB_WEB)/minshell.html
+	    -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=67108864 -s STACK_SIZE=1048576 \
+	    --shell-file shell.html
 
 serve:
 	python3 -m http.server 8080 --directory web

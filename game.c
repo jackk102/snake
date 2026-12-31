@@ -73,6 +73,8 @@ int game_tick_ms(const Game *g)
 
     if (ms < min_ms)
         ms = min_ms;
+    if (g->boss_level)
+        ms = ms * BOSS_TICK_PERCENT / 100;
     if (g->speed_ticks_left > 0)
         ms /= SPEED_BOOST_DIVISOR;
     if (g->slow_ticks_left > 0)
@@ -413,8 +415,9 @@ void game_step(Game *g)
     Cell target = g->grid[ny][nx];
     bool ate = (target == CELL_FOOD || target == CELL_SPECIAL);
     bool sword = (target == CELL_SWORD);
+    bool letter = (target == CELL_LETTER);
 
-    if (!ate && !sword)
+    if (!ate && !sword && !letter)
         snake_pop_tail(g);                /* normal move: tail follows head     */
     snake_push_head(g, (Point){ nx, ny });
     g->event_cell = (Point){ nx, ny };
@@ -447,6 +450,25 @@ void game_step(Game *g)
             g->state = STATE_WON;
             g->events |= EV_WIN;
             set_message(g, "The Demon King is defeated!");
+        }
+        return;
+    }
+    if (letter) {                         /* boss level 2: every letter hurts the Demon Engineer */
+        char text[64];
+        int idx = game_letter_at(g, nx, ny);
+
+        if (idx >= 0)
+            g->letter_got[idx] = true;
+        g->letters_left--;
+        g->score += LETTER_POINTS * g->score_mult;
+        g->events |= EV_LETTER;
+        snprintf(text, sizeof text, "Letter %c! %d left to defeat the Demon Engineer.",
+                 (idx >= 0) ? BOSS2_WORD[idx] : '?', g->letters_left);
+        set_message(g, text);
+        if (g->letters_left <= 0) {
+            g->state = STATE_WON;
+            g->events |= EV_WIN;
+            set_message(g, "PROGRAMMING complete! The Demon Engineer is defeated!");
         }
         return;
     }
@@ -491,8 +513,12 @@ static void reset_common(Game *g)
     g->score_mult = 1;
     g->base_tick_ms = BASE_TICK_MS;
     g->boss_level = false;
+    g->boss_kind = 0;
     g->swords_left = 0;
     g->swords_total = 0;
+    g->letters_left = 0;
+    g->letters_total = 0;
+    memset(g->letter_got, 0, sizeof g->letter_got);
     g->pulse_count = 0;
     g->pulse_on = false;
     g->events = 0;
@@ -527,6 +553,7 @@ void game_reset_boss(Game *g)
 {
     reset_common(g);
     g->boss_level = true;
+    g->boss_kind = 1;
     g->lives = BOSS_LIVES;
     set_message(g, "Collect ALL the swords to defeat the Demon King!");
 
@@ -534,4 +561,42 @@ void game_reset_boss(Game *g)
     spawn_obstacles(g, g->width * g->height / 60);
     spawn_pulses(g, BOSS_PULSES);
     spawn_swords(g, BOSS_SWORDS);
+}
+
+/* Which letter of PROGRAMMING lies in cell (x, y)? Several letters are equal (R, M, G twice), so we
+ * look the cell up in letter_pos instead of reading the letter from the map. */
+int game_letter_at(const Game *g, int x, int y)
+{
+    for (int i = 0; i < g->letters_total; i++)
+        if (!g->letter_got[i] && g->letter_pos[i].x == x && g->letter_pos[i].y == y)
+            return i;
+    return -1;
+}
+
+/* Scatter the letters of PROGRAMMING at random cells (at least 3 cells away from the snake). */
+static void spawn_letters(Game *g)
+{
+    for (int i = 0; i < BOSS2_LETTERS; i++) {
+        Point p;
+        if (!pick_empty_cell(g, 3, &p))
+            return;
+        g->grid[p.y][p.x] = CELL_LETTER;
+        g->letter_pos[i] = p;
+        g->letters_total++;
+        g->letters_left++;
+    }
+}
+
+void game_reset_boss2(Game *g)
+{
+    reset_common(g);
+    g->boss_level = true;
+    g->boss_kind = 2;
+    g->lives = BOSS_LIVES;
+    set_message(g, "Collect ALL the letters of PROGRAMMING!");
+
+    snake_init(g);
+    spawn_obstacles(g, g->width * g->height / 60);
+    spawn_pulses(g, BOSS_PULSES);
+    spawn_letters(g);
 }

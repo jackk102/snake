@@ -291,7 +291,10 @@ static void draw_hud(const Game *g, float time)
     snprintf(text, sizeof text, "%d", g->score);
     hud_stat(24, "SCORE", text, (Color){ 120, 255, 170, 255 });
     if (g->boss_level) {                    /* boss level: the Demon King's health instead of HIGH / LEVEL */
-        boss_draw_hp_bar(170, 10, 250, g->swords_left, g->swords_total, time);
+        if (g->boss_kind == 2)
+            boss_draw_hp_bar(170, 10, 250, "DEMON ENGINEER", g->letters_left, g->letters_total, time);
+        else
+            boss_draw_hp_bar(170, 10, 250, "DEMON KING", g->swords_left, g->swords_total, time);
     } else {
         snprintf(text, sizeof text, "%d", g->high_score);
         hud_stat(170, "HIGH", text, (Color){ 255, 215, 90, 255 });
@@ -301,8 +304,13 @@ static void draw_hud(const Game *g, float time)
     snprintf(text, sizeof text, "%d", g->length);
     hud_stat(442, "LENGTH", text, (Color){ 230, 230, 255, 255 });
     if (g->boss_level) {
-        snprintf(text, sizeof text, "%d/%d", g->swords_total - g->swords_left, g->swords_total);
-        hud_stat(580, "SWORDS", text, (Color){ 255, 225, 120, 255 });
+        if (g->boss_kind == 2) {
+            snprintf(text, sizeof text, "%d/%d", g->letters_total - g->letters_left, g->letters_total);
+            hud_stat(580, "LETTERS", text, (Color){ 120, 255, 200, 255 });
+        } else {
+            snprintf(text, sizeof text, "%d/%d", g->swords_total - g->swords_left, g->swords_total);
+            hud_stat(580, "SWORDS", text, (Color){ 255, 225, 120, 255 });
+        }
     } else {
         snprintf(text, sizeof text, "%d/%d", g->foods_eaten, WIN_FOODS);
         hud_stat(580, "FOOD", text, (Color){ 255, 130, 150, 255 });
@@ -335,19 +343,44 @@ static void draw_hud(const Game *g, float time)
     }
 }
 
+static const float DIR_VEC[4][2] = { {0, -1}, {-1, 0}, {0, 1}, {1, 0} };
+
+/* Two eyes with a white, a pupil that looks ahead and a tiny shine. */
 static void draw_eyes(Dir dir, float cx, float cy, float cell)
 {
-    static const float fwd[4][2]  = { {0, -1}, {-1, 0}, {0, 1}, {1, 0} };
-    float fx = fwd[dir][0], fy = fwd[dir][1];
+    float fx = DIR_VEC[dir][0], fy = DIR_VEC[dir][1];
     float px = -fy, py = fx;                /* sideways direction */
-    float r = cell * 0.13f;
+    float r = cell * 0.15f;
 
     for (int side = -1; side <= 1; side += 2) {
-        float ex = cx + fx * cell * 0.12f + px * (float)side * cell * 0.20f;
-        float ey = cy + fy * cell * 0.12f + py * (float)side * cell * 0.20f;
+        float ex = cx + fx * cell * 0.14f + px * (float)side * cell * 0.22f;
+        float ey = cy + fy * cell * 0.14f + py * (float)side * cell * 0.22f;
+
+        DrawCircle((int)ex, (int)ey, r + 1.0f, (Color){ 10, 20, 30, 255 });
         DrawCircle((int)ex, (int)ey, r, WHITE);
-        DrawCircle((int)(ex + fx * r * 0.45f), (int)(ey + fy * r * 0.45f), r * 0.55f, (Color){ 10, 20, 30, 255 });
+        DrawCircle((int)(ex + fx * r * 0.45f), (int)(ey + fy * r * 0.45f), r * 0.62f, (Color){ 10, 20, 30, 255 });
+        DrawCircle((int)(ex + fx * r * 0.2f - px * r * 0.2f), (int)(ey + fy * r * 0.2f - py * r * 0.2f), r * 0.2f, WHITE);
     }
+}
+
+/* A forked tongue that flicks out of the head every second or so. */
+static void draw_tongue(Dir dir, float cx, float cy, float cell, float time)
+{
+    float fx = DIR_VEC[dir][0], fy = DIR_VEC[dir][1];
+    float px = -fy, py = fx;
+    float ph = fmodf(time * 1.3f, 1.0f);
+    float len;
+    Vector2 base, tip;
+    Color red = (Color){ 255, 70, 100, 255 };
+
+    if (ph < 0.7f)
+        return;
+    len = cell * 0.55f * sinf((ph - 0.7f) / 0.3f * 3.14159f);
+    base = (Vector2){ cx + fx * cell * 0.46f, cy + fy * cell * 0.46f };
+    tip = (Vector2){ base.x + fx * len, base.y + fy * len };
+    DrawLineEx(base, tip, 2.0f, red);
+    DrawLineEx(tip, (Vector2){ tip.x + fx * cell * 0.1f + px * cell * 0.1f, tip.y + fy * cell * 0.1f + py * cell * 0.1f }, 2.0f, red);
+    DrawLineEx(tip, (Vector2){ tip.x + fx * cell * 0.1f - px * cell * 0.1f, tip.y + fy * cell * 0.1f - py * cell * 0.1f }, 2.0f, red);
 }
 
 static void draw_cell_contents(const Game *g, const Layout *l, int x, int y, float time)
@@ -391,6 +424,13 @@ static void draw_cell_contents(const Game *g, const Layout *l, int x, int y, flo
         }
         break;
     }
+    case CELL_LETTER: {
+        int idx = game_letter_at(g, x, y);
+
+        if (idx >= 0)
+            boss_draw_letter(cx, cy + sinf(time * 2.0f + (float)(x * 3 + y)) * cell * 0.05f, cell * 1.05f, BOSS2_WORD[idx], 1.0f, time);
+        break;
+    }
     case CELL_SWORD:
         boss_draw_sword(cx, cy + cell * 0.08f, cell * 1.5f, sinf(time * 2.0f + (float)(x * 3 + y)) * 6.0f, 1.0f, time);
         break;
@@ -423,26 +463,39 @@ static Color segment_color(int skin, bool fever, int i, int length, float time)
 static void draw_snake(const Game *g, const Layout *l, int skin, bool fever, float time)
 {
     float cell = (float)l->cell;
-    float pad = cell * 0.08f;
     bool ghost = (g->ghost_ticks_left > 0);
 
     for (int i = g->length - 1; i >= 0; i--) {      /* tail first, head last (on top) */
         Point s = game_segment(g, i);
         Color c = segment_color(skin, fever, i, g->length, time);
-
-        if (ghost)                                  /* a ghost is see-through and flickers */
-            c = Fade(c, 0.45f + 0.15f * sinf(time * 20.0f + (float)i));
+        float k = (g->length > 1) ? (float)i / (float)(g->length - 1) : 0.0f;
+        float taper = (i == 0) ? 1.0f : 0.92f - 0.22f * k * k;     /* the body gets thinner towards the tail */
+        float size = cell * 0.86f * taper;
         float px = (float)(l->ox + s.x * l->cell);
         float py = (float)(l->oy + s.y * l->cell);
-        float grow = (i == 0) ? cell * 0.04f : 0.0f;
-        Rectangle r = { px + pad - grow, py + pad - grow, cell - 2.0f * pad + 2.0f * grow, cell - 2.0f * pad + 2.0f * grow };
+        float cx = px + cell / 2.0f, cy = py + cell / 2.0f;
+        Rectangle r = { cx - size / 2.0f, cy - size / 2.0f, size, size };
+        Color dark = (Color){ (unsigned char)(c.r * 0.55f), (unsigned char)(c.g * 0.55f), (unsigned char)(c.b * 0.55f), c.a };
 
+        if (ghost) {                                /* a ghost is see-through and flickers */
+            c = Fade(c, 0.45f + 0.15f * sinf(time * 20.0f + (float)i));
+            dark = Fade(dark, 0.45f);
+        }
         if (i == 0)
-            DrawRectangleRounded((Rectangle){ r.x - 3, r.y - 3, r.width + 6, r.height + 6 }, 0.5f, 6,
-                                 Fade(c, 0.25f));
-        DrawRectangleRounded(r, 0.45f, 6, c);
-        if (i == 0)
-            draw_eyes(g->dir, px + cell / 2.0f, py + cell / 2.0f, cell);
+            DrawRectangleRounded((Rectangle){ r.x - 3, r.y - 3, r.width + 6, r.height + 6 }, 0.5f, 6, Fade(c, 0.25f));
+        DrawRectangleRounded((Rectangle){ r.x - 1, r.y - 1, r.width + 2, r.height + 2 }, 0.5f, 6, Fade(dark, 0.9f));   /* outline */
+        DrawRectangleRounded(r, 0.5f, 6, c);
+        DrawRectangleRounded((Rectangle){ r.x + size * 0.12f, r.y + size * 0.1f, size * 0.76f, size * 0.28f }, 0.9f, 4,
+                             Fade(WHITE, ghost ? 0.08f : 0.22f));                                                      /* shiny top */
+        if (i > 0 && i % 2 == 0)                                                                                        /* scale pattern */
+            DrawCircle((int)cx, (int)cy, size * 0.14f, Fade(dark, 0.55f));
+        else if (i > 0)
+            DrawCircle((int)cx, (int)cy, size * 0.07f, Fade(dark, 0.35f));
+        if (i == 0) {
+            draw_eyes(g->dir, cx, cy, cell);
+            if (!ghost)
+                draw_tongue(g->dir, cx, cy, cell, time);
+        }
     }
 }
 
@@ -683,10 +736,11 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     Layout l = layout_compute(g);
     char hint[96];
     Color glow = ColorFromHSV(lt->hue, 0.85f, 1.0f);
+    bool fever = rh->fever && !g->boss_level;      /* the boss level has no rhythm, so no Fever */
 
     render_background(time, lt);
-    if (g->boss_level)                      /* the Demon King's land: everything turns dark red */
-        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade((Color){ 70, 0, 12, 255 }, 0.45f));
+    if (g->boss_level)                      /* the Demon King's land turns dark red, the Engineer's server room dark teal */
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade((g->boss_kind == 2) ? (Color){ 0, 40, 50, 255 } : (Color){ 70, 0, 12, 255 }, 0.45f));
 
     if (fx->shake > 0.0f) {                 /* screen shake moves only the map */
         l.ox += (int)(sinf(time * 90.0f) * fx->shake * 9.0f);
@@ -706,7 +760,9 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     for (int y = 0; y < g->height; y++) {   /* checkerboard floor */
         for (int x = 0; x < g->width; x++) {
             Color c = ((x + y) % 2 == 0) ? (Color){ 18, 22, 52, 255 } : (Color){ 23, 28, 62, 255 };
-            if (g->boss_level)
+            if (g->boss_level && g->boss_kind == 2)
+                c = ((x + y) % 2 == 0) ? (Color){ 8, 30, 42, 255 } : (Color){ 10, 38, 52, 255 };
+            else if (g->boss_level)
                 c = ((x + y) % 2 == 0) ? (Color){ 38, 12, 28, 255 } : (Color){ 46, 15, 34, 255 };
             DrawRectangle(l.ox + x * l.cell, l.oy + y * l.cell, l.cell, l.cell, c);
             {                               /* very light pattern inside every square */
@@ -732,17 +788,27 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
             draw_cell_contents(g, &l, x, y, time);
 
     draw_pulses(g, &l, time, beat);
-    if (rh->fever)
+    if (fever)
         draw_fever_trail(g, &l, skin, time);
-    draw_snake(g, &l, skin, rh->fever, time);
-    draw_head_light(g, &l, lt, segment_color(skin, rh->fever, 0, g->length, time));
+    draw_snake(g, &l, skin, fever, time);
+    draw_head_light(g, &l, lt, segment_color(skin, fever, 0, g->length, time));
     draw_particles(fx);
     draw_hud(g, time);
-    draw_beat_bar(fx, rh, beat, lt);
+    if (g->boss_level) {                    /* no beat bar here: show how many swords are left instead */
+        if (g->boss_kind == 2)
+            boss_draw_word_progress(g, time);
+        else
+            boss_draw_sword_progress(g->swords_left, g->swords_total, time);
+    } else {
+        draw_beat_bar(fx, rh, beat, lt);
+    }
     {
         char song[64];
 
-        snprintf(song, sizeof song, "%s  %d BPM", beat->song, beat->bpm);
+        if (g->boss_level)
+            snprintf(song, sizeof song, "%s", beat->song);
+        else
+            snprintf(song, sizeof song, "%s  %d BPM", beat->song, beat->bpm);
         DrawText(song, SCREEN_W - 24 - MeasureText(song, 16), SCREEN_H - 48, 16, (Color){ 170, 180, 220, 255 });
     }
 
@@ -750,7 +816,9 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     snprintf(hint, sizeof hint, "%s", g->message);
     DrawText(hint, 24, SCREEN_H - 26, 20, (Color){ 220, 230, 255, 255 });
     {
-        const char *help = "Press the arrows ON THE BEAT   P: pause   M: sound";
+        const char *help = g->boss_level ? ((g->boss_kind == 2) ? "Collect ALL the letters!   P: pause   M: sound"
+                                                                : "Collect ALL the swords!   P: pause   M: sound")
+                                         : "Press the arrows ON THE BEAT   P: pause   M: sound";
         DrawText(help, SCREEN_W - MeasureText(help, 14) - 24, SCREEN_H - 24, 14, (Color){ 120, 130, 170, 255 });
     }
 }
