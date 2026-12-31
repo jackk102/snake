@@ -61,6 +61,9 @@ void boss_draw_warning(float t, int boss);       /* boss = 1, 2 or 3 (Demon Fath
  */
 void boss_draw_story(StoryKind kind, int page, float pt, float total, int chars);
 
+/* The MISSION page (boss = 1, 2 or 3) that explains the task after the boss has talked. t = seconds since it appeared. */
+void boss_draw_briefing(int boss, float t);
+
 /* A sound the page wants between time t0 and t1 (BOSS_CUE_*), or BOSS_CUE_NONE. */
 int boss_story_cue(StoryKind kind, int page, float t0, float t1);
 

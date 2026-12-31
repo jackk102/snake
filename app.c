@@ -329,7 +329,12 @@ static void story_update(App *app, const Input *in)
 
     app->story_time += dt;
     if (in->back || (in->click && boss_skip_hit(in->mouse_x, in->mouse_y))) {
-        story_finish(app);
+        if (story_is_intro(app->story) && app->story_page < boss_story_pages(app->story)) {
+            app->story_page = boss_story_pages(app->story);     /* skip the film, but still show the mission */
+            app->page_time = 0.0f;
+        } else {
+            story_finish(app);
+        }
         return;
     }
     if (app->story_page < 0) {                  /* the WARNING animation runs by itself */
@@ -341,6 +346,11 @@ static void story_update(App *app, const Input *in)
         return;
     }
     app->page_time += dt;
+    if (app->story_page >= boss_story_pages(app->story)) {   /* the mission page after the last sentence */
+        if (in->enter)
+            story_finish(app);
+        return;
+    }
     story_play_cue(app, boss_story_cue(app->story, app->story_page, app->cue_clock, app->page_time));
     app->cue_clock = app->page_time;
 
@@ -350,8 +360,8 @@ static void story_update(App *app, const Input *in)
 
         if (app->page_time < full) {            /* sentence still typing: show it all */
             app->page_time = full;
-        } else if (app->story_page + 1 < boss_story_pages(app->story)) {
-            app->story_page++;
+        } else if (app->story_page + 1 < boss_story_pages(app->story) || story_is_intro(app->story)) {
+            app->story_page++;                  /* for an intro, one page past the last sentence = mission page */
             app->page_time = 0.0f;
             app->cue_clock = 0.0f;
         } else {
@@ -692,6 +702,8 @@ static void draw_screen(const App *app)
     case SCREEN_BOSS_END:
         if (app->story_page < 0)
             boss_draw_warning(app->story_time, (app->story == STORY3_INTRO) ? 3 : (app->story == STORY2_INTRO) ? 2 : 1);
+        else if (app->story_page >= boss_story_pages(app->story))
+            boss_draw_briefing((app->story == STORY3_INTRO) ? 3 : (app->story == STORY2_INTRO) ? 2 : 1, app->page_time);
         else
             boss_draw_story(app->story, app->story_page, app->page_time, app->story_time,
                             (int)(app->page_time * BOSS_TYPE_CPS));

@@ -53,7 +53,7 @@
 
 /* Hidden boss level: reach BOSS_SCORE points and the snake wanders into the Demon King's land. */
 #ifndef BOSS_SCORE
-#define BOSS_SCORE          300   /* total score that triggers the hidden level */
+#define BOSS_SCORE          100   /* total score that triggers the hidden level */
 #endif
 #define BOSS_SWORDS         8     /* swords lying on the ground: collect them ALL to beat the boss */
 #define BOSS_LIVES          3     /* hearts the snake has in the boss level   */
@@ -66,7 +66,7 @@
 
 /* Second hidden level: the Demon King's older brother, the Demon Engineer. */
 #ifndef BOSS2_SCORE
-#define BOSS2_SCORE         500   /* total score that triggers the second hidden level */
+#define BOSS2_SCORE         300   /* total score that triggers the second hidden level */
 #endif
 #define BOSS2_WORD          "PROGRAMMING"   /* the letters lying on the map: collect them ALL */
 #define BOSS2_LETTERS       11              /* strlen(BOSS2_WORD)                             */
@@ -75,7 +75,7 @@
 
 /* The final level: the Demon Father (the real boss) turns into a snake. Catch him to win. */
 #ifndef BOSS3_SCORE
-#define BOSS3_SCORE         1000  /* total score that triggers the final level                   */
+#define BOSS3_SCORE         500  /* total score that triggers the final level                   */
 #endif
 #define BOSS3_REWARD        300   /* bonus points for catching the Demon Father                  */
 #define BOSS3_FOE_LEN       6     /* length of the Demon Father snake                             */

@@ -1942,3 +1942,70 @@ void boss_draw_story(StoryKind kind, int page, float pt, float total, int chars)
     DrawRectangleLines(BOSS_SKIP_X, BOSS_SKIP_Y, BOSS_SKIP_W, BOSS_SKIP_H, (Color){ 255, 160, 170, 255 });
     DrawText("SKIP >>", BOSS_SKIP_X + 18, BOSS_SKIP_Y + 9, 20, WHITE);
 }
+
+/* ------------------------------------------------------------------ */
+/* The mission page: shown after the boss has finished talking.        */
+/* ------------------------------------------------------------------ */
+
+static void brief_line(int y, const char *text, Color c, int fs)
+{
+    int w = MeasureText(text, fs);
+
+    while (w > SCREEN_W - 80 && fs > 12) {          /* long lines shrink to fit */
+        fs--;
+        w = MeasureText(text, fs);
+    }
+    DrawText(text, (SCREEN_W - w) / 2, y, fs, c);
+}
+
+void boss_draw_briefing(int boss, float t)
+{
+    static const char *const TITLE[3] = { "MISSION: BEAT THE DEMON KING", "MISSION: BEAT THE DEMON ENGINEER",
+                                          "FINAL MISSION: CATCH THE DEMON FATHER" };
+    static const char *const GOAL[3] = { "Collect ALL 8 swords lying on the map!", "Collect ALL 11 letters of PROGRAMMING!",
+                                         "Touch the Demon Father (the purple snake) with your head!" };
+    static const char *const RULE1[3] = { "Swords are worth 50 points each. Take them in any order.",
+                                          "Letters are worth 30 points each. Take them in any order.",
+                                          "He runs away from you, but he rests now and then, so you are faster." };
+    static const char *const RULE2[3] = { "Beating him gives +100 points and an extra life.",
+                                          "Beating him gives +150 points and an extra life.",
+                                          "Catching him gives +300 points and ends the game with a win." };
+    static const char *const RULE3[3] = { "Walls, fire, obstacles and your own tail are still deadly.",
+                                          "Walls, obstacles and your own tail are still deadly.",
+                                          "Walls, black holes in the floor and your own tail are deadly." };
+    static const char *const RULE4[3] = { "You have 3 lives here. There is no beat bar in this level.",
+                                          "You have 3 lives here. There is no beat bar in this level.",
+                                          "You have only ONE life. This is the last level of the game!" };
+    Color accent = (boss == 1) ? (Color){ 255, 90, 100, 255 }
+                 : (boss == 2) ? (Color){ 80, 240, 200, 255 }
+                               : (Color){ 200, 120, 255, 255 };
+    int i = boss - 1;
+    float a = t * 3.0f;
+    float pulse = 0.5f + 0.5f * sinf(t * 4.0f);
+
+    if (a > 1.0f)
+        a = 1.0f;
+    DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 8, 8, 20, 255 });
+    DrawRectangleLinesEx((Rectangle){ 30, 30, SCREEN_W - 60, SCREEN_H - 60 }, 3, Fade(accent, 0.8f * a));
+    brief_line(70, TITLE[i], Fade(accent, a), 36);
+    DrawRectangle(120, 125, SCREEN_W - 240, 2, Fade(accent, 0.6f * a));
+
+    /* a little picture of the goal */
+    if (boss == 1) {
+        for (int k = 0; k < 8; k++)
+            DrawRectangle(SCREEN_W / 2 - 120 + k * 30, 150, 8, 30, Fade((Color){ 220, 230, 255, 255 }, a));
+    } else if (boss == 2) {
+        for (int k = 0; k < BOSS2_LETTERS; k++)
+            boss_draw_letter(SCREEN_W / 2 - 150 + k * 30, 165, 26.0f, BOSS2_WORD[k], a, t);
+    } else {
+        boss_draw_crown(SCREEN_W / 2, 165, 30.0f, 0, t);
+    }
+
+    brief_line(220, GOAL[i], Fade((Color){ 255, 230, 120, 255 }, a), 30);
+    brief_line(290, RULE1[i], Fade(RAYWHITE, a), 22);
+    brief_line(330, RULE2[i], Fade(RAYWHITE, a), 22);
+    brief_line(370, RULE3[i], Fade(RAYWHITE, a), 22);
+    brief_line(410, RULE4[i], Fade(RAYWHITE, a), 22);
+    brief_line(500, "Press ENTER to begin", Fade(accent, (0.4f + 0.6f * pulse) * a), 28);
+    brief_line(SCREEN_H - 60, "Esc: start right away", Fade(GRAY, a), 16);
+}
