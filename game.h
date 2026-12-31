@@ -58,8 +58,8 @@
 #define BOSS_SWORDS         8     /* swords lying on the ground: collect them ALL to beat the boss */
 #define BOSS_LIVES          3     /* hearts the snake has in the boss level   */
 #define BOSS_PULSES         3     /* the Demon King's fire: beat obstacles    */
-#define SWORD_POINTS        50    /* points for one sword                     */
-#define BOSS_REWARD         100   /* bonus points for defeating the Demon King */
+#define SWORD_POINTS        0     /* points for one sword                     */
+#define BOSS_REWARD         10    /* bonus points for defeating the Demon King */
 #define BOSS_TICK_PERCENT   85    /* the boss level is a little faster than normal (% of the normal delay) */
 #define BOSS_MIN_W          14    /* the boss arena is at least this big      */
 #define BOSS_MIN_H          10
@@ -70,14 +70,14 @@
 #endif
 #define BOSS2_WORD          "PROGRAMMING"   /* the letters lying on the map: collect them ALL */
 #define BOSS2_LETTERS       11              /* strlen(BOSS2_WORD)                             */
-#define LETTER_POINTS       30    /* points for one letter                    */
-#define BOSS2_REWARD        150   /* bonus points for defeating the Demon Engineer */
+#define LETTER_POINTS       0     /* points for one letter                    */
+#define BOSS2_REWARD        10    /* bonus points for defeating the Demon Engineer */
 
 /* The final level: the Demon Father (the real boss) turns into a snake. Catch him to win. */
 #ifndef BOSS3_SCORE
 #define BOSS3_SCORE         500  /* total score that triggers the final level                   */
 #endif
-#define BOSS3_REWARD        300   /* bonus points for catching the Demon Father                  */
+#define BOSS3_REWARD        10    /* bonus points for catching the Demon Father                  */
 #define BOSS3_FOE_LEN       6     /* length of the Demon Father snake                             */
 #define BOSS3_FOE_PER       6     /* the Demon Father moves on BOSS3_FOE_MOVES of every BOSS3_FOE_PER steps */
 #define BOSS3_FOE_MOVES     5

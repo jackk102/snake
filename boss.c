@@ -1145,7 +1145,7 @@ static const Page WIN_PAGES[] = {
     { NULL, "They rise into the air and fly straight at the Demon King!" },
     { "DEMON KING", "IMPOSSIBLE! Defeated... by a tiny snake?!" },
     { NULL, "The Demon King turns to ash, and the darkness fades away." },
-    { NULL, "The sun shines again. You are the hero!  +100 points, +1 life" }
+    { NULL, "The sun shines again. You are the hero!  +10 points, +1 life" }
 };
 static const Page LOSE_PAGES[] = {
     { NULL, "The Demon King's fire was too strong..." },
@@ -1166,7 +1166,7 @@ static const Page WIN2_PAGES[] = {
     { NULL, "The letters fly into his screen and the program starts to compile..." },
     { "DEMON ENGINEER", "IMPOSSIBLE! A perfect build... on the first try?!" },
     { NULL, "The Demon Engineer crashes, turns into pixels and disappears." },
-    { NULL, "You cleared the whole game! You are a programming legend.  +150 points, +1 life" }
+    { NULL, "You cleared the whole game! You are a programming legend.  +10 points, +1 life" }
 };
 static const Page LOSE2_PAGES[] = {
     { NULL, "The Demon Engineer's bugs were too nasty..." },
@@ -1190,7 +1190,7 @@ static const Page WIN3_PAGES[] = {
     { NULL, "The Demon King and the Demon Engineer run to their father's side." },
     { "DEMON FATHER", "You have earned my respect. You are the strongest snake in the world!" },
     { NULL, "You cleared EVERY level of Neon Snake!" },
-    { NULL, "CONGRATULATIONS! Thank you for playing!  +300 points" }
+    { NULL, "CONGRATULATIONS! Thank you for playing!  +10 points" }
 };
 static const Page LOSE3_PAGES[] = {
     { NULL, "Oh no... the snake lost its footing and fell into the Demon Father's trap." },
@@ -1964,12 +1964,12 @@ void boss_draw_briefing(int boss, float t)
                                           "FINAL MISSION: CATCH THE DEMON FATHER" };
     static const char *const GOAL[3] = { "Collect ALL 8 swords lying on the map!", "Collect ALL 11 letters of PROGRAMMING!",
                                          "Touch the Demon Father (the purple snake) with your head!" };
-    static const char *const RULE1[3] = { "Swords are worth 50 points each. Take them in any order.",
-                                          "Letters are worth 30 points each. Take them in any order.",
+    static const char *const RULE1[3] = { "Swords give no points. Take them in any order.",
+                                          "Letters give no points. Take them in any order.",
                                           "He runs away from you, but he rests now and then, so you are faster." };
-    static const char *const RULE2[3] = { "Beating him gives +100 points and an extra life.",
-                                          "Beating him gives +150 points and an extra life.",
-                                          "Catching him gives +300 points and ends the game with a win." };
+    static const char *const RULE2[3] = { "Beating him gives +10 points and an extra life.",
+                                          "Beating him gives +10 points and an extra life.",
+                                          "Catching him gives +10 points and ends the game with a win." };
     static const char *const RULE3[3] = { "Walls, fire, obstacles and your own tail are still deadly.",
                                           "Walls, obstacles and your own tail are still deadly.",
                                           "Walls, black holes in the floor and your own tail are deadly." };
