@@ -6,6 +6,8 @@
  */
 #include "render.h"
 
+#include "music.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -309,6 +311,18 @@ static void draw_hud(const Game *g, float time)
         DrawRectangle(24, HUD_H - 12, (int)(300.0f * k), 4, Fade((Color){ 255, 170, 40, 255 }, pulse));
         DrawText("SPEED", 332, HUD_H - 18, 12, (Color){ 255, 190, 80, 255 });
     }
+    if (g->ghost_ticks_left > 0) {          /* ghost timer bar */
+        float k = (float)g->ghost_ticks_left / (float)GHOST_TICKS;
+        DrawRectangle(400, HUD_H - 12, 100, 4, (Color){ 20, 40, 50, 255 });
+        DrawRectangle(400, HUD_H - 12, (int)(100.0f * k), 4, (Color){ 170, 240, 255, 255 });
+        DrawText("GHOST", 506, HUD_H - 18, 12, (Color){ 170, 240, 255, 255 });
+    }
+    if (g->slow_ticks_left > 0) {           /* slow-mo timer bar */
+        float k = (float)g->slow_ticks_left / (float)SLOW_TICKS;
+        DrawRectangle(570, HUD_H - 12, 100, 4, (Color){ 20, 30, 60, 255 });
+        DrawRectangle(570, HUD_H - 12, (int)(100.0f * k), 4, (Color){ 120, 150, 255, 255 });
+        DrawText("SLOW", 676, HUD_H - 18, 12, (Color){ 140, 170, 255, 255 });
+    }
 }
 
 static void draw_eyes(Dir dir, float cx, float cy, float cell)
@@ -372,17 +386,39 @@ static void draw_cell_contents(const Game *g, const Layout *l, int x, int y, flo
     }
 }
 
-static void draw_snake(const Game *g, const Layout *l)
+const char *skin_name(int skin)
+{
+    static const char *const names[SKIN_COUNT] = { "Neon", "Rainbow", "Fire" };
+
+    return (skin >= 0 && skin < SKIN_COUNT) ? names[skin] : "?";
+}
+
+/* Color of snake segment i (0 = head) for a skin. Fever turns every skin into a fast rainbow. */
+static Color segment_color(int skin, bool fever, int i, int length, float time)
+{
+    float t = (length > 1) ? (float)i / (float)(length - 1) : 0.0f;
+
+    if (fever)
+        return ColorFromHSV(fmodf((float)i * 14.0f + time * 300.0f, 360.0f), 0.8f, 1.0f);
+    if (skin == SKIN_RAINBOW)
+        return ColorFromHSV(fmodf((float)i * 16.0f + time * 90.0f, 360.0f), 0.75f, 1.0f);
+    if (skin == SKIN_FIRE)
+        return mix((Color){ 255, 235, 120, 255 }, (Color){ 190, 25, 20, 255 }, t);
+    return mix((Color){ 110, 255, 160, 255 }, (Color){ 0, 130, 120, 255 }, t);
+}
+
+static void draw_snake(const Game *g, const Layout *l, int skin, bool fever, float time)
 {
     float cell = (float)l->cell;
     float pad = cell * 0.08f;
-    Color head_c = { 110, 255, 160, 255 };
-    Color tail_c = { 0, 130, 120, 255 };
+    bool ghost = (g->ghost_ticks_left > 0);
 
     for (int i = g->length - 1; i >= 0; i--) {      /* tail first, head last (on top) */
         Point s = game_segment(g, i);
-        float t = (g->length > 1) ? (float)i / (float)(g->length - 1) : 0.0f;
-        Color c = mix(head_c, tail_c, t);
+        Color c = segment_color(skin, fever, i, g->length, time);
+
+        if (ghost)                                  /* a ghost is see-through and flickers */
+            c = Fade(c, 0.45f + 0.15f * sinf(time * 20.0f + (float)i));
         float px = (float)(l->ox + s.x * l->cell);
         float py = (float)(l->oy + s.y * l->cell);
         float grow = (i == 0) ? cell * 0.04f : 0.0f;
@@ -390,7 +426,7 @@ static void draw_snake(const Game *g, const Layout *l)
 
         if (i == 0)
             DrawRectangleRounded((Rectangle){ r.x - 3, r.y - 3, r.width + 6, r.height + 6 }, 0.5f, 6,
-                                 Fade((Color){ 80, 255, 170, 255 }, 0.25f));
+                                 Fade(c, 0.25f));
         DrawRectangleRounded(r, 0.45f, 6, c);
         if (i == 0)
             draw_eyes(g->dir, px + cell / 2.0f, py + cell / 2.0f, cell);
@@ -398,12 +434,11 @@ static void draw_snake(const Game *g, const Layout *l)
 }
 
 /* A soft glow around the snake's head, like the head is a lamp. */
-static void draw_head_light(const Game *g, const Layout *l, const Lights *lt)
+static void draw_head_light(const Game *g, const Layout *l, const Lights *lt, Color c)
 {
     Point h = game_segment(g, 0);
     float cx = (float)(l->ox + h.x * l->cell) + (float)l->cell / 2.0f;
     float cy = (float)(l->oy + h.y * l->cell) + (float)l->cell / 2.0f;
-    Color c = { 90, 255, 170, 255 };
     float strength = 0.022f + 0.03f * lt->pulse;
 
     /* Many faint circles on top of each other look like a smooth glow. */
@@ -413,12 +448,57 @@ static void draw_head_light(const Game *g, const Layout *l, const Lights *lt)
     EndBlendMode();
 }
 
+/* Fever: every segment glows, so the whole snake leaves a trail of light. */
+static void draw_fever_trail(const Game *g, const Layout *l, int skin, float time)
+{
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (int i = 0; i < g->length; i++) {
+        Point s = game_segment(g, i);
+        float cx = (float)(l->ox + s.x * l->cell) + (float)l->cell / 2.0f;
+        float cy = (float)(l->oy + s.y * l->cell) + (float)l->cell / 2.0f;
+
+        DrawCircle((int)cx, (int)cy, (float)l->cell * 0.95f,
+                   Fade(segment_color(skin, true, i, g->length, time), 0.16f));
+    }
+    EndBlendMode();
+}
+
+/*
+ * Beat obstacles. They switch on and off on every beat: spiky red and deadly
+ * while ON, a dim outline while OFF. Just before a switch they blink.
+ */
+static void draw_pulses(const Game *g, const Layout *l, float time, const Beat *beat)
+{
+    float frac = beat->pos - floorf(beat->pos);
+    bool warn = (frac > 0.72f);                       /* the switch is about to happen */
+
+    for (int i = 0; i < g->pulse_count; i++) {
+        float cell = (float)l->cell;
+        float cx = (float)(l->ox + g->pulses[i].x * l->cell) + cell / 2.0f;
+        float cy = (float)(l->oy + g->pulses[i].y * l->cell) + cell / 2.0f;
+        float size = cell * 0.74f;
+
+        if (g->pulse_on) {
+            BeginBlendMode(BLEND_ADDITIVE);
+            DrawCircle((int)cx, (int)cy, cell * (0.7f + 0.2f * (1.0f - frac)), Fade((Color){ 255, 60, 60, 255 }, 0.25f));
+            EndBlendMode();
+            DrawRectanglePro((Rectangle){ cx, cy, size, size }, (Vector2){ size / 2, size / 2 }, 45.0f, (Color){ 255, 70, 70, 255 });
+            DrawRectanglePro((Rectangle){ cx, cy, size, size }, (Vector2){ size / 2, size / 2 }, 0.0f, (Color){ 255, 150, 130, 255 });
+            DrawRectanglePro((Rectangle){ cx, cy, size * 0.45f, size * 0.45f }, (Vector2){ size * 0.225f, size * 0.225f }, 0.0f, (Color){ 120, 10, 20, 255 });
+        } else {
+            float a = warn ? 0.4f + 0.5f * (sinf(time * 40.0f) > 0.0f ? 1.0f : 0.0f) : 0.45f;
+
+            DrawRectanglePro((Rectangle){ cx, cy, size, size }, (Vector2){ size / 2, size / 2 }, 45.0f, Fade((Color){ 255, 90, 90, 255 }, a * 0.35f));
+            DrawRectangleLinesEx((Rectangle){ cx - size / 2, cy - size / 2, size, size }, 2.0f, Fade((Color){ 255, 120, 120, 255 }, a));
+        }
+    }
+}
+
 /* ------------------------------------------------------------------------- */
 /* Beat bar: stars and planets fly from the right into the hit zone (left)  */
 /* ------------------------------------------------------------------------- */
 
 #define BAR_SPEED 240.0f                         /* pixels per second */
-#define BAR_HIT_X 84.0f                          /* the hit zone sits at the bottom left */
 #define BAR_RIGHT_X ((float)SCREEN_W - 30.0f)    /* notes appear at the right edge */
 #define BAR_SHOW_SEC ((BAR_RIGHT_X - BAR_HIT_X) / BAR_SPEED)   /* how far ahead the notes are shown */
 
@@ -472,7 +552,7 @@ static void draw_beat_bar(const Fx *fx, const Rhythm *rh, const Beat *beat, cons
 {
     float time = (float)GetTime();
     float hx = BAR_HIT_X;
-    float cy = (float)(SCREEN_H - 66);
+    float cy = BAR_HIT_Y;
     float good_w = GOOD_WINDOW * BAR_SPEED;
     float perf_w = PERFECT_WINDOW * BAR_SPEED;
     int first = (int)floorf(beat->pos) - 1;
@@ -539,6 +619,17 @@ static void draw_beat_bar(const Fx *fx, const Rhythm *rh, const Beat *beat, cons
         snprintf(text, sizeof text, "%d COMBO", rh->combo);
         draw_centered(text, (int)hx + 150, (int)cy - 52, 20, (Color){ 255, 225, 140, 255 });
     }
+    if (rh->fever) {                                     /* rainbow FEVER banner */
+        char text[32];
+
+        snprintf(text, sizeof text, "FEVER x%d!", FEVER_MULT);
+        draw_centered(text, (int)hx + 320, (int)cy - 56, 28, ColorFromHSV(fmodf(GetTime() * 300.0, 360.0), 0.7f, 1.0f));
+    } else if (rh->combo >= 2) {
+        char text[40];
+
+        snprintf(text, sizeof text, "Fever at %d combo", FEVER_COMBO);
+        draw_centered(text, (int)hx + 320, (int)cy - 50, 16, (Color){ 130, 140, 185, 255 });
+    }
 }
 
 /*
@@ -574,7 +665,7 @@ static void draw_floor_space(const Game *g, const Layout *l, float time, const L
 }
 
 void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
-                 const Rhythm *rh, const Beat *beat)
+                 const Rhythm *rh, const Beat *beat, int skin)
 {
     Layout l = layout_compute(g);
     char hint[96];
@@ -620,8 +711,11 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
         for (int x = 0; x < g->width; x++)
             draw_cell_contents(g, &l, x, y, time);
 
-    draw_snake(g, &l);
-    draw_head_light(g, &l, lt);
+    draw_pulses(g, &l, time, beat);
+    if (rh->fever)
+        draw_fever_trail(g, &l, skin, time);
+    draw_snake(g, &l, skin, rh->fever, time);
+    draw_head_light(g, &l, lt, segment_color(skin, rh->fever, 0, g->length, time));
     draw_particles(fx);
     draw_hud(g, time);
     draw_beat_bar(fx, rh, beat, lt);
@@ -658,9 +752,25 @@ static void draw_input_box(int x, int y, const char *label, const char *value, b
     DrawText(text, x + 20, y + 11, 36, WHITE);
 }
 
+/* A selector box: UP / DOWN change its value (the triangles show it). */
+static void draw_selector(int x, int y, int w, const char *label, const char *value, bool active)
+{
+    Rectangle box = { (float)x, (float)y, (float)w, 36.0f };
+    Color border = active ? (Color){ 0, 230, 255, 255 } : (Color){ 80, 90, 130, 255 };
+
+    DrawText(label, x, y - 22, 18, (Color){ 170, 180, 220, 255 });
+    DrawRectangleRounded(box, 0.3f, 6, (Color){ 8, 10, 30, 255 });
+    DrawRectangleLinesEx(box, active ? 3.0f : 2.0f, border);
+    draw_tri((Vector2){ (float)x + 14.0f, (float)y + 13.0f }, (Vector2){ (float)x + 30.0f, (float)y + 13.0f },
+             (Vector2){ (float)x + 22.0f, (float)y + 24.0f }, border);                   /* down: previous */
+    draw_tri((Vector2){ (float)(x + w) - 30.0f, (float)y + 24.0f }, (Vector2){ (float)(x + w) - 14.0f, (float)y + 24.0f },
+             (Vector2){ (float)(x + w) - 22.0f, (float)y + 13.0f }, border);             /* up: next */
+    draw_centered(value, x + w / 2, y + 7, 22, WHITE);
+}
+
 void render_menu(const char *width_text, const char *height_text, int field,
                  const char *error, int high_score, bool muted_known, bool muted,
-                 int offset_ms, float time, const Lights *lt)
+                 int song_choice, int skin, int speed, int offset_ms, float time, const Lights *lt)
 {
     char text[64];
 
@@ -676,10 +786,17 @@ void render_menu(const char *width_text, const char *height_text, int field,
     snprintf(text, sizeof text, "Map height  (%d-%d)", MIN_SIZE, MAX_HEIGHT);
     draw_input_box(SCREEN_W / 2 + 70, 230, text, height_text, field == 1, time);
 
+    draw_selector(100, 322, 300, "Song",
+                  (song_choice == 0) ? "Random" : music_song(PLAY_SONG_FIRST + song_choice - 1)->name, field == 2);
+    draw_selector(430, 322, 200, "Snake skin", skin_name(skin), field == 3);
+    draw_selector(660, 322, 200, "Speed",
+                  (speed == SPEED_SLOW) ? "Slow" : (speed == SPEED_FAST) ? "Fast" : "Normal", field == 4);
+
     if (error != NULL && error[0] != '\0')
-        draw_centered(error, SCREEN_W / 2, 304, 20, (Color){ 255, 110, 110, 255 });
-    draw_centered("Type numbers   |   TAB or LEFT/RIGHT: switch box   |   UP/DOWN: change   |   ENTER: start",
-                  SCREEN_W / 2, 336, 16, (Color){ 140, 150, 190, 255 });
+        draw_centered(error, SCREEN_W / 2, 366, 20, (Color){ 255, 110, 110, 255 });
+    else
+        draw_centered("Type numbers   |   TAB or LEFT/RIGHT: switch box   |   UP/DOWN: change   |   ENTER: start",
+                      SCREEN_W / 2, 366, 16, (Color){ 140, 150, 190, 255 });
 
     /* legend */
     DrawCircle(250, 410, 12, (Color){ 255, 70, 100, 255 });
@@ -688,9 +805,11 @@ void render_menu(const char *width_text, const char *height_text, int field,
                      (Color){ 190, 90, 255, 255 });
     DrawText("?", 246, 441, 18, (Color){ 250, 215, 255, 255 });
     DrawText("Booster food: a random booster", 276, 440, 20, (Color){ 220, 225, 250, 255 });
-    DrawText("Speed Booster   Size Reducer   Extra Life", 276, 470, 18, (Color){ 170, 180, 220, 255 });
+    DrawText("Speed  Size Reducer  Extra Life  Ghost  Slow-mo", 276, 470, 18, (Color){ 170, 180, 220, 255 });
     DrawRectangleRounded((Rectangle){ 238, 497, 24, 24 }, 0.25f, 4, (Color){ 120, 126, 156, 255 });
     DrawText("Obstacle: avoid it", 276, 498, 20, (Color){ 220, 225, 250, 255 });
+    DrawRectanglePro((Rectangle){ 560, 509, 18, 18 }, (Vector2){ 9, 9 }, 45.0f, (Color){ 255, 70, 70, 255 });
+    DrawText("Red diamond: deadly only on some beats", 584, 498, 18, (Color){ 220, 225, 250, 255 });
 
     draw_centered("Move in time with the music! Every key press is rated PERFECT / GOOD / BAD.", SCREEN_W / 2, 530, 18,
                   mix((Color){ 255, 120, 120, 255 }, (Color){ 255, 230, 160, 255 }, lt->pulse));
@@ -699,10 +818,81 @@ void render_menu(const char *width_text, const char *height_text, int field,
     draw_centered(text, SCREEN_W / 2, 564, 24, (Color){ 255, 215, 90, 255 });
     snprintf(text, sizeof text, "Every %d foods = next level.  Eat %d foods to win.", FOODS_PER_LEVEL, WIN_FOODS);
     draw_centered(text, SCREEN_W / 2, 596, 16, (Color){ 140, 150, 190, 255 });
+    draw_centered("Press H for the rules and what every booster does", SCREEN_W / 2, 616, 18,
+                  mix((Color){ 120, 255, 200, 255 }, WHITE, lt->pulse));
     if (muted_known)
         DrawText(muted ? "Sound: OFF (M)" : "Sound: ON (M)", SCREEN_W - 150, 16, 16, (Color){ 140, 150, 190, 255 });
     snprintf(text, sizeof text, "Beat offset: %+d ms  ( [ and ] if the beat feels early or late )", offset_ms);
     DrawText(text, 24, 16, 14, (Color){ 120, 130, 170, 255 });
+}
+
+/* One line of the help page: a small icon on the left, text on the right. */
+static void help_line(int y, const char *title, const char *text, Color color)
+{
+    DrawText(title, 540, y, 20, color);
+    DrawText(text, 540, y + 22, 15, (Color){ 205, 212, 240, 255 });
+}
+
+void render_help(float time, const Lights *lt)
+{
+    char text[96];
+    Color gold = { 255, 225, 140, 255 };
+    Color body = { 215, 222, 248, 255 };
+
+    render_background(time, lt);
+    draw_centered("HOW TO PLAY", SCREEN_W / 2, 24, 48, (Color){ 120, 255, 170, 255 });
+    DrawRectangleRounded((Rectangle){ 30.0f, 90.0f, 470.0f, 500.0f }, 0.04f, 8, (Color){ 8, 10, 30, 225 });
+    DrawRectangleRounded((Rectangle){ 520.0f, 90.0f, 410.0f, 500.0f }, 0.04f, 8, (Color){ 8, 10, 30, 225 });
+
+    /* left: the rules */
+    DrawText("THE RULES", 52, 106, 24, gold);
+    DrawText("Move: arrow keys or W A S D.", 52, 146, 18, body);
+    DrawText("Press them ON THE BEAT of the music:", 52, 172, 18, body);
+    snprintf(text, sizeof text, "PERFECT  within %d ms of the beat", (int)(PERFECT_WINDOW * 1000.0f + 0.5f));
+    DrawText(text, 70, 200, 17, judge_color(JUDGE_PERFECT));
+    snprintf(text, sizeof text, "GOOD     within %d ms", (int)(GOOD_WINDOW * 1000.0f + 0.5f));
+    DrawText(text, 70, 224, 17, judge_color(JUDGE_GOOD));
+    DrawText("BAD      anything else (breaks your combo)", 70, 248, 17, judge_color(JUDGE_BAD));
+    DrawText("Good timing gives bonus points.", 52, 280, 18, body);
+    snprintf(text, sizeof text, "%d good presses in a row = FEVER:", FEVER_COMBO);
+    DrawText(text, 52, 312, 18, ColorFromHSV(fmodf(time * 200.0f, 360.0f), 0.6f, 1.0f));
+    snprintf(text, sizeof text, "food is worth x%d, rainbow lights.", FEVER_MULT);
+    DrawText(text, 70, 336, 17, body);
+    DrawText("One BAD press ends Fever.", 70, 358, 17, body);
+    DrawText("Eat food to grow. Do not hit walls,", 52, 396, 18, body);
+    DrawText("obstacles or your own tail.", 52, 420, 18, body);
+    DrawRectanglePro((Rectangle){ 64, 466, 16, 16 }, (Vector2){ 8, 8 }, 45.0f, (Color){ 255, 70, 70, 255 });
+    DrawText("Red diamonds switch on and off with", 84, 448, 17, body);
+    DrawText("the beat: deadly only while glowing.", 84, 470, 17, body);
+    snprintf(text, sizeof text, "Every %d foods = next level (faster,", FOODS_PER_LEVEL);
+    DrawText(text, 52, 510, 17, body);
+    snprintf(text, sizeof text, "more obstacles). Eat %d foods to win.", WIN_FOODS);
+    DrawText(text, 52, 532, 17, body);
+
+    /* right: the boosters */
+    DrawText("BOOSTERS", 542, 106, 24, gold);
+    DrawText("Purple ? food gives a random booster:", 542, 140, 16, body);
+    {
+        float rad = 12.0f;
+        DrawRectanglePro((Rectangle){ 925, 148, rad * 1.5f, rad * 1.5f }, (Vector2){ rad * 0.75f, rad * 0.75f },
+                         time * 90.0f, (Color){ 190, 90, 255, 255 });
+    }
+    snprintf(text, sizeof text, "Twice as fast for %d moves.", SPEED_BOOST_TICKS);
+    help_line(172, "SPEED", text, (Color){ 255, 190, 80, 255 });
+    snprintf(text, sizeof text, "Removes %d segments from your tail.", SHRINK_AMOUNT);
+    help_line(232, "SIZE REDUCER", text, (Color){ 120, 220, 255, 255 });
+    snprintf(text, sizeof text, "+1 life (max %d). A spare life saves you:", MAX_LIVES);
+    help_line(292, "EXTRA LIFE", text, (Color){ 255, 100, 140, 255 });
+    DrawText("you bounce away instead of dying.", 540, 336, 15, (Color){ 205, 212, 240, 255 });
+    snprintf(text, sizeof text, "Pass through obstacles for %d moves.", GHOST_TICKS);
+    help_line(372, "GHOST", text, (Color){ 170, 240, 255, 255 });
+    snprintf(text, sizeof text, "Half speed for %d moves (same beat).", SLOW_TICKS);
+    help_line(432, "SLOW-MO", text, (Color){ 140, 170, 255, 255 });
+    DrawText("Booster food and normal food also give", 542, 500, 15, (Color){ 150, 160, 200, 255 });
+    DrawText("points times your level.", 542, 520, 15, (Color){ 150, 160, 200, 255 });
+
+    draw_centered("Press H, ENTER or ESC to go back", SCREEN_W / 2, 608, 18,
+                  mix((Color){ 120, 255, 200, 255 }, WHITE, lt->pulse));
 }
 
 void render_overlay(const char *title, const char *line1, const char *line2, Color accent,
@@ -734,7 +924,7 @@ void render_overlay(const char *title, const char *line1, const char *line2, Col
             snprintf(text, sizeof text, "%s  (%d)", names[i], counts[i]);
             draw_centered(text, cx, (int)top + 214, 18, (Color){ 190, 200, 240, 255 });
         }
-        snprintf(text, sizeof text, "Best combo %d   Key presses %d", rh->max_combo, rhythm_total(rh));
+        snprintf(text, sizeof text, "Best combo %d   Fever x%d   Key presses %d", rh->max_combo, rh->fever_count, rhythm_total(rh));
         draw_centered(text, SCREEN_W / 2, (int)top + 246, 18, (Color){ 150, 160, 205, 255 });
     }
     draw_centered(line2, SCREEN_W / 2, (int)(top + h) - 44, 20, (Color){ 150, 160, 205, 255 });

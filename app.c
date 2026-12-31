@@ -89,10 +89,14 @@ static void start_game(App *app, int width, int height)
     app->game_ready = true;
     app->game.high_score = app->high_score;
     game_reset(&app->game);
+    game_set_speed(&app->game, app->speed);
     fx_reset(&app->fx);
     rhythm_reset(&app->rhythm);
     app->fx.judge = JUDGE_NONE;
-    app->play_song = PLAY_SONG_FIRST + rand() % PLAY_SONG_COUNT;     /* a random song for every game */
+    if (app->song_choice == 0)                                       /* "Random": a new song every game */
+        app->play_song = PLAY_SONG_FIRST + rand() % PLAY_SONG_COUNT;
+    else
+        app->play_song = PLAY_SONG_FIRST + app->song_choice - 1;
     app->step_ready = false;
     app->new_record = false;
     app->error[0] = '\0';
@@ -116,8 +120,24 @@ static void finish_game(App *app)
 /* Menu                                                                      */
 /* ------------------------------------------------------------------------- */
 
+#define MENU_ROWS 5                 /* width, height, song, skin, speed */
+
+/* UP / DOWN on the active row: change the number or cycle through the choices. */
 static void menu_change_value(App *app, int delta)
 {
+    if (app->field == 2) {          /* song: 0 = random, then each play song */
+        app->song_choice = (app->song_choice + delta + PLAY_SONG_COUNT + 1) % (PLAY_SONG_COUNT + 1);
+        return;
+    }
+    if (app->field == 4) {
+        app->speed = (app->speed + delta + SPEED_COUNT) % SPEED_COUNT;
+        return;
+    }
+    if (app->field == 3) {
+        app->skin = (app->skin + delta + SKIN_COUNT) % SKIN_COUNT;
+        return;
+    }
+
     int lo = MIN_SIZE;
     int hi = (app->field == 0) ? MAX_WIDTH : MAX_HEIGHT;
     int v = atoi(app->text[app->field]);
@@ -148,10 +168,11 @@ static void menu_try_start(App *app)
 
 static void menu_update(App *app, const Input *in)
 {
-    char *box = app->text[app->field];
+    char dummy[4] = "";             /* typing has no effect on the song, skin and speed rows */
+    char *box = (app->field < 2) ? app->text[app->field] : dummy;
     size_t len = strlen(box);
 
-    if (in->digit >= 0) {
+    if (in->digit >= 0 && app->field < 2) {
         if (len >= 2) {                 /* box is full: start typing again */
             box[0] = '\0';
             len = 0;
@@ -162,14 +183,18 @@ static void menu_update(App *app, const Input *in)
     }
     if (in->backspace && len > 0)
         box[len - 1] = '\0';
-    if (in->tab || in->left || in->right)
-        app->field = 1 - app->field;
+    if (in->tab || in->right)           /* LEFT / RIGHT / TAB: switch box */
+        app->field = (app->field + 1) % MENU_ROWS;
+    if (in->left)
+        app->field = (app->field + MENU_ROWS - 1) % MENU_ROWS;
+    if (in->up)                         /* UP / DOWN: change the value */
+        menu_change_value(app, +1);
     if (in->down)
         menu_change_value(app, -1);
-    if (in->up)
-        menu_change_value(app, +1);
     if (in->enter)
         menu_try_start(app);
+    else if (in->help)
+        app->screen = SCREEN_HELP;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -190,6 +215,10 @@ static void show_effects(App *app)
         fx_burst(&app->fx, &l, g->event_cell, (Color){ 255, 190, 60, 255 }, 20);
     if (g->events & EV_LIFE)
         fx_burst(&app->fx, &l, g->event_cell, (Color){ 255, 80, 140, 255 }, 20);
+    if (g->events & EV_GHOST)
+        fx_burst(&app->fx, &l, g->event_cell, (Color){ 190, 245, 255, 255 }, 24);
+    if (g->events & EV_SLOW)
+        fx_burst(&app->fx, &l, g->event_cell, (Color){ 120, 150, 255, 255 }, 20);
     if (g->events & EV_LEVEL) {
         fx_burst(&app->fx, &l, g->event_cell, (Color){ 120, 230, 255, 255 }, 30);
         app->fx.shake = 0.25f;
@@ -225,10 +254,10 @@ static void judge_press(App *app)
     app->fx.judge_timer = 0.5f;
     if (j == JUDGE_PERFECT) {
         sfx_play_hit(&app->sfx, true);
-        fx_burst_at(&app->fx, (float)SCREEN_W / 2.0f, (float)(SCREEN_H - 62), (Color){ 255, 225, 100, 255 }, 16);
+        fx_burst_at(&app->fx, BAR_HIT_X, BAR_HIT_Y, (Color){ 255, 225, 100, 255 }, 16);
     } else if (j == JUDGE_GOOD) {
         sfx_play_hit(&app->sfx, false);
-        fx_burst_at(&app->fx, (float)SCREEN_W / 2.0f, (float)(SCREEN_H - 62), (Color){ 120, 255, 170, 255 }, 8);
+        fx_burst_at(&app->fx, BAR_HIT_X, BAR_HIT_Y, (Color){ 120, 255, 170, 255 }, 8);
     }
 }
 
@@ -276,6 +305,10 @@ static void play_update(App *app, const Input *in)
     if (in->down)  { judge_press(app); game_queue_turn(g, DIR_DOWN); }
     if (in->right) { judge_press(app); game_queue_turn(g, DIR_RIGHT); }
 
+    /* the rhythm drives two rules: Fever doubles food points, and beat obstacles switch on every other beat */
+    g->score_mult = app->rhythm.fever ? FEVER_MULT : 1;
+    g->pulse_on = (((int)floorf(app->beat.abs)) & 1) == 0;
+
     advance_snake(app);
 }
 
@@ -299,6 +332,7 @@ static int song_for_screen(Screen screen, int play_song)
 {
     switch (screen) {
     case SCREEN_MENU:
+    case SCREEN_HELP:
     case SCREEN_OVER:  return SONG_MENU;
     case SCREEN_PLAY:
     case SCREEN_PAUSE: return play_song;
@@ -349,6 +383,8 @@ static void update_music_and_lights(App *app)
     float hue = 190.0f;                         /* cyan; every level shifts the color */
     if (in_game && app->game_ready)
         hue += (float)(app->game.level - 1) * 40.0f;
+    if (app->screen == SCREEN_PLAY && app->rhythm.fever)
+        hue = app->time * 200.0f;                /* Fever: the lights cycle through all colors */
     app->lights.hue = fmodf(hue, 360.0f);
 }
 
@@ -359,6 +395,7 @@ static void update_music_and_lights(App *app)
 bool app_init(App *app)
 {
     memset(app, 0, sizeof *app);
+    app->speed = SPEED_NORMAL;
     app->song = -2;                             /* "nothing yet": the first update starts the clock */
     snprintf(app->text[0], sizeof app->text[0], "%d", 20);
     snprintf(app->text[1], sizeof app->text[1], "%d", 14);
@@ -376,19 +413,20 @@ static void draw_screen(const App *app)
     switch (app->screen) {
     case SCREEN_MENU:
         render_menu(app->text[0], app->text[1], app->field, app->error, app->high_score,
-                    app->sfx.ready, app->sfx.muted, app->beat_offset_ms, app->time, &app->lights);
+                    app->sfx.ready, app->sfx.muted, app->song_choice, app->skin, app->speed, app->beat_offset_ms,
+                    app->time, &app->lights);
         break;
     case SCREEN_PLAY:
-        render_game(&app->game, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat);
+        render_game(&app->game, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat, app->skin);
         break;
     case SCREEN_PAUSE:
-        render_game(&app->game, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat);
+        render_game(&app->game, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat, app->skin);
         render_overlay("PAUSED", "Take a breath.", "P: resume     Q: back to menu", (Color){ 0, 220, 255, 255 }, NULL);
         break;
     case SCREEN_OVER: {
         const Game *g = &app->game;
         bool won = (g->state == STATE_WON);
-        render_game(g, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat);
+        render_game(g, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat, app->skin);
         snprintf(line1, sizeof line1, "Score %d   Level %d   Length %d%s", g->score, g->level, g->length,
                  app->new_record ? "   NEW HIGH SCORE!" : "");
         render_overlay(won ? "YOU WIN!" : "GAME OVER", line1,
@@ -398,6 +436,9 @@ static void draw_screen(const App *app)
     }
     case SCREEN_BYE:
         render_bye(app->time, &app->lights);
+        break;
+    case SCREEN_HELP:
+        render_help(app->time, &app->lights);
         break;
     }
 }
@@ -437,6 +478,10 @@ void app_frame(App *app, const Input *in, float dt)
         over_update(app, in);
         break;
     case SCREEN_BYE:
+        break;
+    case SCREEN_HELP:                           /* any of these keys goes back to the title screen */
+        if (in->help || in->back || in->enter || in->quit)
+            app->screen = SCREEN_MENU;
         break;
     }
     if (app->screen != screen_before)           /* e.g. a new game just started: switch song now */

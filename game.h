@@ -22,19 +22,34 @@
 #define TICK_STEP_PER_LEVEL 20    /* each level makes the game this much faster */
 #define MIN_TICK_MS         160   /* the game never gets faster than this     */
 
+/* The speed chosen on the title screen sets the delay between moves at level 1. */
+#define SPEED_SLOW   0
+#define SPEED_NORMAL 1
+#define SPEED_FAST   2
+#define SPEED_COUNT  3
+#define SLOW_TICK_MS 460          /* level 1 delay for "Slow"   (Normal uses BASE_TICK_MS) */
+#define FAST_TICK_MS 270          /* level 1 delay for "Fast"                              */
+
 #define SPEED_BOOST_TICKS   40    /* how long a Speed Booster lasts (moves)   */
 #define SPEED_BOOST_DIVISOR 2     /* tick delay is divided by this while boosted */
+#define GHOST_TICKS         30    /* how long Ghost mode lasts (moves)        */
+#define SLOW_TICKS          24    /* how long Slow-mo lasts (moves)           */
+#define SLOW_FACTOR         2     /* tick delay is multiplied by this during Slow-mo */
 #define SHRINK_AMOUNT       3     /* segments removed by a Size Reducer       */
 #define MIN_SNAKE_LENGTH    2     /* the Size Reducer never shrinks below this */
 #define MAX_LIVES           3     /* Extra Life is capped at this many lives  */
 
 #define SPECIAL_FOOD_PERCENT 20   /* chance (%) that new food is a booster food */
 #define FOOD_POINTS          10   /* points for normal food (times the level) */
-#define SPECIAL_POINTS       25   /* points for booster food (times the level) */
+#define SPECIAL_POINTS       20   /* points for booster food (times the level) */
 
 #define FOODS_PER_LEVEL     5     /* level up after this many foods           */
 #define OBSTACLES_PER_LEVEL 3     /* extra obstacles added at each level up   */
 #define WIN_FOODS           30    /* eat this many foods to win               */
+
+#define PULSES_START        2     /* beat obstacles at the start of a game    */
+#define PULSES_PER_LEVEL    1     /* extra beat obstacles at each level up    */
+#define MAX_PULSES          16
 
 /* ------------------------------------------------------------------------- */
 /* Types                                                                     */
@@ -51,7 +66,12 @@ typedef enum {
 
 typedef enum { DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT } Dir;
 
-typedef enum { BOOST_SPEED, BOOST_SHRINK, BOOST_LIFE } Booster;
+typedef enum {
+    BOOST_SPEED, BOOST_SHRINK, BOOST_LIFE,
+    BOOST_GHOST,                /* pass through obstacles for a while   */
+    BOOST_SLOW,                 /* the snake moves slower for a while   */
+    BOOSTER_COUNT
+} Booster;
 
 typedef enum { STATE_RUNNING, STATE_WON, STATE_LOST } State;
 
@@ -73,6 +93,8 @@ typedef struct {
 #define EV_LEVEL    (1u << 6)   /* level went up                             */
 #define EV_DIE      (1u << 7)   /* the snake died                            */
 #define EV_WIN      (1u << 8)   /* the player won                            */
+#define EV_GHOST    (1u << 9)   /* Ghost mode was applied                    */
+#define EV_SLOW     (1u << 10)  /* Slow-mo was applied                       */
 
 typedef struct {
     /* --- map --- */
@@ -97,6 +119,15 @@ typedef struct {
     int foods_eaten;
     int lives;
     int speed_ticks_left;   /* >0 while a Speed Booster is active                */
+    int ghost_ticks_left;   /* >0 while Ghost mode is active                     */
+    int slow_ticks_left;    /* >0 while Slow-mo is active                        */
+    int score_mult;         /* points for food are multiplied by this (Fever = 2); set by the rhythm code */
+    int base_tick_ms;       /* delay between moves at level 1 (set from the speed choice)            */
+
+    /* --- beat obstacles: deadly only while pulse_on is true (set by the rhythm code) --- */
+    Point pulses[MAX_PULSES];
+    int pulse_count;
+    bool pulse_on;
     char message[64];       /* one line of feedback shown on the screen          */
 
     /* --- results of the last step, for effects --- */
@@ -127,6 +158,7 @@ void game_queue_turn(Game *g, Dir d);
 void game_step(Game *g);
 
 /* Milliseconds to wait between two moves right now. */
+void game_set_speed(Game *g, int speed);   /* SPEED_SLOW / SPEED_NORMAL / SPEED_FAST */
 int game_tick_ms(const Game *g);
 
 /* Read-only helpers for drawing. */

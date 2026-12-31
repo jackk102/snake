@@ -30,7 +30,7 @@ static const SongDef SONGS[SONG_COUNT] = {
     { "Neon Lobby",       70,  8,  -5,  1,   0,   1,  0.10f },
     { "Neon Drive",      84, 16,   0,  0,   0,   2,  0.14f },
     { "Festival Lights",  70, 16,   5,  0,   0,   2,  0.18f },
-    { "Night Market",    78, 20,   0,  2,   0,   2,  0.18f },
+    { "Night Market",     78, 20,   0,  2,   0,   2,  0.18f },
     { "Turbo Snake",     92, 24,  -2,  1,   1,   3,  0.16f },
 };
 

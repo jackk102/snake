@@ -11,6 +11,8 @@
 
 #define SCREEN_W 960
 #define SCREEN_H 640
+#define BAR_HIT_X 84.0f                      /* where the beat notes must arrive (bottom left) */
+#define BAR_HIT_Y ((float)(SCREEN_H - 66))
 
 #define MAX_PARTICLES 160
 
@@ -50,6 +52,10 @@ typedef struct {
     float hue;
 } Lights;
 
+/* Looks of the snake, chosen in the menu. */
+typedef enum { SKIN_NEON, SKIN_RAINBOW, SKIN_FIRE, SKIN_COUNT } Skin;
+const char *skin_name(int skin);
+
 /* Where we are in the music: used to draw the beat bar. */
 typedef struct {
     float pos;           /* song position in beats since the song (re)started */
@@ -69,13 +75,16 @@ void fx_burst_at(Fx *fx, float x, float y, Color color, int count);   /* same, a
 /* Whole-screen drawing helpers. Call between BeginDrawing() and EndDrawing(). */
 void render_background(float time, const Lights *lights);
 void render_game(const Game *g, const Fx *fx, float time, const Lights *lights,
-                 const Rhythm *rhythm, const Beat *beat);
+                 const Rhythm *rhythm, const Beat *beat, int skin);
 void render_menu(const char *width_text, const char *height_text, int field,
                  const char *error, int high_score, bool muted_known, bool muted,
-                 int offset_ms, float time, const Lights *lights);
+                 int song_choice, int skin, int speed, int offset_ms, float time, const Lights *lights);
 /* rhythm may be NULL; if given, the panel also shows the PERFECT / GOOD / BAD percentages. */
 void render_overlay(const char *title, const char *line1, const char *line2, Color accent,
                     const Rhythm *rhythm);
 void render_bye(float time, const Lights *lights);
+
+/* The rules and the effect of every booster. */
+void render_help(float time, const Lights *lights);
 
 #endif /* RENDER_H */

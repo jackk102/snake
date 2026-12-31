@@ -122,6 +122,8 @@ void sfx_play_events(Sfx *s, unsigned events)
     else if (events & EV_LEVEL)   PlaySound(s->level);
     else if (events & EV_BOUNCE)  PlaySound(s->bounce);
     else if (events & EV_SPEED)   PlaySound(s->speed);
+    else if (events & EV_GHOST)   PlaySound(s->bounce);      /* reuse existing sounds for the new boosters */
+    else if (events & EV_SLOW)    PlaySound(s->shrink);
     else if (events & EV_SHRINK)  PlaySound(s->shrink);
     else if (events & EV_LIFE)    PlaySound(s->life);
     else if (events & EV_SPECIAL) PlaySound(s->special);

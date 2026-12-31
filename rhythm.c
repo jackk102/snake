@@ -12,6 +12,8 @@ void rhythm_reset(Rhythm *r)
 {
     r->perfect = r->good = r->bad = 0;
     r->combo = r->max_combo = 0;
+    r->fever = false;
+    r->fever_count = 0;
 }
 
 /*
@@ -40,11 +42,16 @@ Judge rhythm_judge(Rhythm *r, float beats, float beat_sec)
         r->bad++;
 
     if (j == JUDGE_BAD) {
-        r->combo = 0;                       /* a bad press breaks the combo */
+        r->combo = 0;                       /* a bad press breaks the combo ... */
+        r->fever = false;                   /* ... and ends Fever */
     } else {
         r->combo++;
         if (r->combo > r->max_combo)
             r->max_combo = r->combo;
+        if (!r->fever && r->combo >= FEVER_COMBO) {
+            r->fever = true;                /* a long streak starts Fever */
+            r->fever_count++;
+        }
     }
     return j;
 }
@@ -55,11 +62,13 @@ int rhythm_bonus(const Rhythm *r, Judge j)
 
     if (combo_part > 5)
         combo_part = 5;                     /* ... but at most +5 */
+    int bonus = 0;
+
     if (j == JUDGE_PERFECT)
-        return 5 + combo_part;
-    if (j == JUDGE_GOOD)
-        return 2 + combo_part / 2;
-    return 0;
+        bonus = 5 + combo_part;
+    else if (j == JUDGE_GOOD)
+        bonus = 2 + combo_part / 2;
+    return r->fever ? bonus * FEVER_MULT : bonus;
 }
 
 int rhythm_total(const Rhythm *r)

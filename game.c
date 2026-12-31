@@ -56,13 +56,27 @@ static bool is_opposite(Dir a, Dir b)
 }
 
 /* How long to wait between two moves (milliseconds). */
+void game_set_speed(Game *g, int speed)
+{
+    if (speed == SPEED_SLOW)
+        g->base_tick_ms = SLOW_TICK_MS;
+    else if (speed == SPEED_FAST)
+        g->base_tick_ms = FAST_TICK_MS;
+    else
+        g->base_tick_ms = BASE_TICK_MS;
+}
+
 int game_tick_ms(const Game *g)
 {
-    int ms = BASE_TICK_MS - (g->level - 1) * TICK_STEP_PER_LEVEL;
-    if (ms < MIN_TICK_MS)
-        ms = MIN_TICK_MS;
+    int ms = g->base_tick_ms - (g->level - 1) * TICK_STEP_PER_LEVEL;
+    int min_ms = g->base_tick_ms * MIN_TICK_MS / BASE_TICK_MS;    /* same ratio for every speed */
+
+    if (ms < min_ms)
+        ms = min_ms;
     if (g->speed_ticks_left > 0)
         ms /= SPEED_BOOST_DIVISOR;
+    if (g->slow_ticks_left > 0)
+        ms *= SLOW_FACTOR;
     return ms;
 }
 
@@ -127,6 +141,15 @@ void game_destroy(Game *g)
  * terminates (a "keep guessing" loop could spin forever on a nearly full map).
  * Returns false when there is no such cell.
  */
+/* Is there a beat obstacle on this cell? (They are not stored in the grid.) */
+static bool is_pulse_cell(const Game *g, int x, int y)
+{
+    for (int i = 0; i < g->pulse_count; i++)
+        if (g->pulses[i].x == x && g->pulses[i].y == y)
+            return true;
+    return false;
+}
+
 static bool pick_empty_cell(const Game *g, int min_dist, Point *out)
 {
     Point head = snake_head(g);
@@ -140,7 +163,7 @@ static bool pick_empty_cell(const Game *g, int min_dist, Point *out)
         for (int y = 0; y < g->height; y++) {
             for (int x = 0; x < g->width; x++) {
                 Point p = { x, y };
-                if (g->grid[y][x] != CELL_EMPTY || manhattan(p, head) < min_dist)
+                if (g->grid[y][x] != CELL_EMPTY || manhattan(p, head) < min_dist || is_pulse_cell(g, x, y))
                     continue;
                 if (pass == 0) {
                     count++;
@@ -176,6 +199,21 @@ static void spawn_obstacles(Game *g, int count)
         if (!pick_empty_cell(g, 4, &p))
             return;
         g->grid[p.y][p.x] = CELL_WALL;
+    }
+}
+
+/*
+ * Beat obstacles: they blink with the music. While pulse_on is true they are
+ * deadly, otherwise the snake can pass over them. They live in their own list
+ * so that a snake on top of one does not erase it from the map.
+ */
+static void spawn_pulses(Game *g, int count)
+{
+    for (int i = 0; i < count && g->pulse_count < MAX_PULSES; i++) {
+        Point p;
+        if (!pick_empty_cell(g, 5, &p))
+            return;
+        g->pulses[g->pulse_count++] = p;
     }
 }
 
@@ -240,7 +278,7 @@ void game_queue_turn(Game *g, Dir d)
 /* [AI] Choose a booster with rand() and apply its effect. */
 static void apply_random_booster(Game *g)
 {
-    Booster b = (Booster)(rand() % 3);
+    Booster b = (Booster)(rand() % BOOSTER_COUNT);
 
     switch (b) {
     case BOOST_SPEED:
@@ -264,6 +302,18 @@ static void apply_random_booster(Game *g)
         }
         g->events |= EV_LIFE;
         break;
+    case BOOST_GHOST:
+        g->ghost_ticks_left = GHOST_TICKS;
+        g->events |= EV_GHOST;
+        set_message(g, "Ghost! Obstacles can't stop you.");
+        break;
+    case BOOST_SLOW:
+        g->slow_ticks_left = SLOW_TICKS;
+        g->events |= EV_SLOW;
+        set_message(g, "Slow-mo! Take your time.");
+        break;
+    case BOOSTER_COUNT:                   /* not a real booster */
+        break;
     }
 }
 
@@ -277,6 +327,7 @@ static void level_up_if_needed(Game *g)
     if (new_level > g->level) {
         g->level = new_level;
         spawn_obstacles(g, OBSTACLES_PER_LEVEL);
+        spawn_pulses(g, PULSES_PER_LEVEL);
         g->events |= EV_LEVEL;
         set_message(g, "LEVEL UP! Faster, with more obstacles.");
     }
@@ -290,8 +341,12 @@ static bool is_deadly(const Game *g, int x, int y)
     if (!game_in_bounds(g, x, y))
         return true;
     Cell c = g->grid[y][x];
-    if (c == CELL_WALL)
-        return true;
+    if (g->ghost_ticks_left <= 0) {               /* a ghost passes through obstacles */
+        if (c == CELL_WALL)
+            return true;
+        if (g->pulse_on && is_pulse_cell(g, x, y))
+            return true;
+    }
     if (c == CELL_SNAKE) {
         Point t = snake_tail(g);
         return !(t.x == x && t.y == y);
@@ -368,10 +423,20 @@ void game_step(Game *g)
         if (g->speed_ticks_left == 0)
             set_message(g, "Speed boost ended.");
     }
+    if (g->ghost_ticks_left > 0) {
+        g->ghost_ticks_left--;
+        if (g->ghost_ticks_left == 0)
+            set_message(g, "Ghost mode ended.");
+    }
+    if (g->slow_ticks_left > 0) {
+        g->slow_ticks_left--;
+        if (g->slow_ticks_left == 0)
+            set_message(g, "Slow-mo ended.");
+    }
 
     if (ate) {
         g->foods_eaten++;
-        g->score += (target == CELL_SPECIAL ? SPECIAL_POINTS : FOOD_POINTS) * g->level;
+        g->score += (target == CELL_SPECIAL ? SPECIAL_POINTS : FOOD_POINTS) * g->level * g->score_mult;
         g->events |= (target == CELL_SPECIAL) ? EV_SPECIAL : EV_EAT;
         if (target == CELL_SPECIAL)
             apply_random_booster(g);
@@ -405,10 +470,17 @@ void game_reset(Game *g)
     g->foods_eaten = 0;
     g->lives = 1;
     g->speed_ticks_left = 0;
+    g->ghost_ticks_left = 0;
+    g->slow_ticks_left = 0;
+    g->score_mult = 1;
+    g->base_tick_ms = BASE_TICK_MS;
+    g->pulse_count = 0;
+    g->pulse_on = false;
     g->events = 0;
     set_message(g, "Good luck!");
 
     snake_init(g);
     spawn_obstacles(g, g->width * g->height / 50);
+    spawn_pulses(g, PULSES_START);
     spawn_food(g);
 }

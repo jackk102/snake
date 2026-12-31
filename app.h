@@ -24,13 +24,14 @@ typedef struct {
     bool pause;                   /* P                                        */
     bool mute;                    /* M                                        */
     bool quit;                    /* Q                                        */
+    bool help;                    /* H: how to play (title screen)            */
     bool offset_dec, offset_inc;  /* [ and ]: beat offset (fixes audio delay) */
     bool tab;                     /* Tab: switch menu box                     */
     bool backspace;
     int  digit;                   /* 0-9 typed this frame, or -1              */
 } Input;
 
-typedef enum { SCREEN_MENU, SCREEN_PLAY, SCREEN_PAUSE, SCREEN_OVER, SCREEN_BYE } Screen;
+typedef enum { SCREEN_MENU, SCREEN_PLAY, SCREEN_PAUSE, SCREEN_OVER, SCREEN_BYE, SCREEN_HELP } Screen;
 
 typedef struct {
     Game game;
@@ -38,7 +39,10 @@ typedef struct {
     Screen screen;
 
     char text[2][4];              /* the two menu boxes: width, height        */
-    int field;                    /* which box is active (0 or 1)             */
+    int field;                    /* active menu row: 0 width, 1 height, 2 song, 3 skin, 4 speed */
+    int song_choice;              /* 0 = random song, 1.. = one of the play songs */
+    int skin;                     /* Skin chosen in the menu                  */
+    int speed;                    /* SPEED_SLOW / SPEED_NORMAL / SPEED_FAST chosen in the menu */
     char error[64];
 
     float time;                   /* seconds since start, for animations      */

@@ -15,8 +15,13 @@
 #ifndef RHYTHM_H
 #define RHYTHM_H
 
+#include <stdbool.h>
+
 #define PERFECT_WINDOW 0.070f     /* seconds before or after the beat   */
 #define GOOD_WINDOW    0.140f
+
+#define FEVER_COMBO    10         /* PERFECT/GOOD presses in a row that start Fever */
+#define FEVER_MULT     2          /* score multiplier during Fever                  */
 
 typedef enum { JUDGE_NONE, JUDGE_PERFECT, JUDGE_GOOD, JUDGE_BAD } Judge;
 
@@ -24,6 +29,8 @@ typedef struct {
     int perfect, good, bad;       /* how many key presses got each judgement */
     int combo;                    /* PERFECT/GOOD presses in a row           */
     int max_combo;
+    bool fever;                   /* true from FEVER_COMBO in a row until the next BAD press */
+    int fever_count;              /* how many times Fever was reached        */
 } Rhythm;
 
 void rhythm_reset(Rhythm *r);
@@ -35,7 +42,7 @@ void rhythm_reset(Rhythm *r);
  */
 Judge rhythm_judge(Rhythm *r, float beats, float beat_sec);
 
-/* Extra score for a judgement: 0 for BAD, more for PERFECT and for long combos. */
+/* Extra score for a judgement: 0 for BAD, more for PERFECT and for long combos (doubled in Fever). */
 int rhythm_bonus(const Rhythm *r, Judge j);
 
 int rhythm_total(const Rhythm *r);
