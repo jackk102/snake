@@ -10,6 +10,7 @@ A Snake game in C and Raylib (work in progress).
 - [x] Menu, HUD, particles, sound effects, high score
 - [x] Generated music and beat-synced stage lights
 - [ ] Rhythm: every key press is rated PERFECT / GOOD / BAD
+- [ ] Fever, Ghost / Slow-mo boosters, beat obstacles, song and skin choice
 - [ ] Browser version (WebAssembly) and final README
 
 ## Build and Run

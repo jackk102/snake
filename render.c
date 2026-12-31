@@ -173,11 +173,119 @@ static void draw_beams(float time, const Lights *lt)
     EndBlendMode();
 }
 
+/*
+ * Tech background: a faint square grid, a scrolling perspective floor,
+ * falling binary "data streams", a moving scan line and corner brackets.
+ * Everything is drawn with simple lines and rectangles, and the grid
+ * brightens on every beat (lt->pulse).
+ */
+static void draw_tech(float time, const Lights *lt)
+{
+    Color cyan = ColorFromHSV(fmodf(190.0f + lt->hue * 0.25f, 360.0f), 0.85f, 1.0f);
+    float horizon = (float)SCREEN_H * 0.52f;
+    float glow = 0.10f + 0.10f * lt->pulse;
+
+    /* fine square grid over the whole screen */
+    for (int x = 0; x < SCREEN_W; x += 40)
+        DrawLine(x, 0, x, SCREEN_H, Fade(cyan, 0.035f));
+    for (int y = 0; y < SCREEN_H; y += 40)
+        DrawLine(0, y, SCREEN_W, y, Fade(cyan, 0.035f));
+
+    /* perspective floor: lines converge to a vanishing point and scroll toward us */
+    float cx = (float)SCREEN_W * 0.5f;
+    for (int i = -12; i <= 12; i++) {
+        float bx = cx + (float)i * 120.0f;
+        DrawLineV((Vector2){ cx + (float)i * 14.0f, horizon }, (Vector2){ bx, (float)SCREEN_H },
+                  Fade(cyan, glow));
+    }
+    for (int i = 0; i < 10; i++) {
+        float t = fmodf((float)i / 10.0f + time * 0.12f, 1.0f);     /* 0 = far, 1 = near */
+        float y = horizon + (float)(SCREEN_H - horizon) * t * t;
+        DrawLine(0, (int)y, SCREEN_W, (int)y, Fade(cyan, glow * (0.3f + t)));
+    }
+    DrawLine(0, (int)horizon, SCREEN_W, (int)horizon, Fade(cyan, 0.25f + 0.25f * lt->pulse));
+
+    /* falling binary data streams */
+    for (int i = 0; i < 14; i++) {
+        int x = 30 + i * 68 + (i % 3) * 9;
+        float speed = 40.0f + (float)((i * 37) % 60);
+        float head = fmodf(time * speed + (float)(i * 211), (float)SCREEN_H + 200.0f) - 100.0f;
+        for (int k = 0; k < 7; k++) {
+            char ch[2] = { (((i * 7 + k * 3 + (int)(time * 3.0f)) % 5) < 2) ? '1' : '0', '\0' };
+            DrawText(ch, x, (int)(head - (float)k * 16.0f), 14, Fade(cyan, 0.30f * (1.0f - (float)k / 7.0f)));
+        }
+    }
+
+    /* scan line sweeping down the screen */
+    float sy = fmodf(time * 90.0f, (float)SCREEN_H + 60.0f) - 30.0f;
+    DrawRectangleGradientV(0, (int)sy - 24, SCREEN_W, 24, Fade(cyan, 0.0f), Fade(cyan, 0.07f));
+    DrawRectangle(0, (int)sy, SCREEN_W, 1, Fade(cyan, 0.18f));
+
+    /* circuit traces with data packets running along them */
+    for (int i = 0; i < 4; i++) {
+        float y0 = 70.0f + (float)i * 150.0f;
+        float x0 = (i % 2) ? (float)SCREEN_W - 260.0f : 20.0f;
+        float dir = (i % 2) ? -1.0f : 1.0f;
+        Vector2 p0 = { x0, y0 };
+        Vector2 p1 = { x0 + dir * 90.0f, y0 };
+        Vector2 p2 = { x0 + dir * 90.0f, y0 + 40.0f };
+        Vector2 p3 = { x0 + dir * 230.0f, y0 + 40.0f };
+        Color tc = Fade(cyan, 0.16f);
+        DrawLineV(p0, p1, tc); DrawLineV(p1, p2, tc); DrawLineV(p2, p3, tc);
+        DrawRectangle((int)p3.x - 3, (int)p3.y - 3, 6, 6, Fade(cyan, 0.35f));
+        float u = fmodf(time * 0.35f + (float)i * 0.27f, 1.0f) * 3.0f;      /* packet position */
+        Vector2 pk = (u < 1.0f) ? (Vector2){ p0.x + (p1.x - p0.x) * u, p0.y }
+                   : (u < 2.0f) ? (Vector2){ p1.x, p1.y + (p2.y - p1.y) * (u - 1.0f) }
+                                : (Vector2){ p2.x + (p3.x - p2.x) * (u - 2.0f), p2.y };
+        BeginBlendMode(BLEND_ADDITIVE);
+        DrawCircleV(pk, 5.0f, Fade(cyan, 0.25f));
+        DrawCircleV(pk, 2.0f, Fade(WHITE, 0.8f));
+        EndBlendMode();
+    }
+
+    /* radar in the top-right corner */
+    {
+        Vector2 rc = { (float)SCREEN_W - 70.0f, 90.0f };
+        float a = time * 2.0f;
+        for (int r = 20; r <= 50; r += 15)
+            DrawCircleLines((int)rc.x, (int)rc.y, (float)r, Fade(cyan, 0.18f));
+        DrawLineV((Vector2){ rc.x - 52.0f, rc.y }, (Vector2){ rc.x + 52.0f, rc.y }, Fade(cyan, 0.12f));
+        DrawLineV((Vector2){ rc.x, rc.y - 52.0f }, (Vector2){ rc.x, rc.y + 52.0f }, Fade(cyan, 0.12f));
+        for (int k = 0; k < 8; k++)          /* fading sweep trail */
+            DrawLineV(rc, (Vector2){ rc.x + cosf(a - 0.09f * (float)k) * 50.0f,
+                                     rc.y + sinf(a - 0.09f * (float)k) * 50.0f },
+                      Fade(cyan, 0.40f * (1.0f - (float)k / 8.0f)));
+        float bx = rc.x + cosf(time * 0.7f) * 30.0f, by = rc.y + sinf(time * 1.1f) * 24.0f;
+        DrawCircleV((Vector2){ bx, by }, 2.0f, Fade(cyan, 0.5f + 0.4f * sinf(time * 5.0f)));
+    }
+
+    /* spectrum bars along the bottom edge that jump on every beat */
+    for (int i = 0; i < 48; i++) {
+        float wob = 0.5f + 0.5f * sinf(time * 3.0f + (float)i * 0.7f) * sinf(time * 1.3f + (float)i * 0.31f);
+        float h = 4.0f + (6.0f + 40.0f * lt->pulse) * wob;
+        DrawRectangle(i * (SCREEN_W / 48) + 3, SCREEN_H - 2 - (int)h, SCREEN_W / 48 - 6, (int)h,
+                      Fade(ColorFromHSV(fmodf(lt->hue + (float)i * 4.0f, 360.0f), 0.7f, 1.0f), 0.22f));
+    }
+
+    /* tiny status read-outs */
+    DrawText("SYS//ONLINE", 52, SCREEN_H - 30, 12, Fade(cyan, 0.55f));
+    DrawText(((int)(time * 2.0f) & 1) ? "REC *" : "REC  ", SCREEN_W - 120, SCREEN_H - 30, 12, Fade((Color){ 255, 80, 100, 255 }, 0.6f));
+
+    /* HUD-style corner brackets */
+    Color br = Fade(cyan, 0.45f);
+    int m = 10, L = 34;
+    DrawRectangle(m, m, L, 2, br);                       DrawRectangle(m, m, 2, L, br);
+    DrawRectangle(SCREEN_W - m - L, m, L, 2, br);        DrawRectangle(SCREEN_W - m - 2, m, 2, L, br);
+    DrawRectangle(m, SCREEN_H - m - 2, L, 2, br);        DrawRectangle(m, SCREEN_H - m - L, 2, L, br);
+    DrawRectangle(SCREEN_W - m - L, SCREEN_H - m - 2, L, 2, br);
+    DrawRectangle(SCREEN_W - m - 2, SCREEN_H - m - L, 2, L, br);
+}
+
 void render_background(float time, const Lights *lt)
 {
-    ClearBackground((Color){ 10, 12, 32, 255 });
+    ClearBackground((Color){ 6, 9, 24, 255 });
     DrawRectangleGradientV(0, 0, SCREEN_W, SCREEN_H,
-                           (Color){ 10, 12, 34, 255 }, (Color){ 40, 12, 58, 255 });
+                           (Color){ 6, 10, 30, 255 }, (Color){ 24, 10, 46, 255 });
     for (int i = 0; i < 48; i++) {          /* twinkling stars */
         int x = (i * 197 + 31) % SCREEN_W;
         int y = (i * 113 + 17) % SCREEN_H;
@@ -185,6 +293,7 @@ void render_background(float time, const Lights *lt)
         DrawCircle(x, y, (i % 5 == 0) ? 2.0f : 1.0f, Fade(WHITE, a));
     }
     draw_beams(time, lt);
+    draw_tech(time, lt);
 }
 
 /* ------------------------------------------------------------------------- */
