@@ -1,0 +1,399 @@
+/*
+ * render.c - drawing code. See render.h.
+ *
+ * AI DISCLOSURE: written with the help of Claude (Anthropic). The colors,
+ * layout numbers and effects were tuned by looking at screenshots.
+ */
+#include "render.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#define HUD_H    72      /* height of the status bar at the top      */
+#define BOTTOM_H 34      /* space for the message line at the bottom */
+#define MAX_CELL 44      /* never draw cells bigger than this        */
+
+/* ------------------------------------------------------------------------- */
+/* Small helpers                                                             */
+/* ------------------------------------------------------------------------- */
+
+static Color mix(Color a, Color b, float t)
+{
+    Color c;
+    c.r = (unsigned char)((float)a.r + ((float)b.r - (float)a.r) * t);
+    c.g = (unsigned char)((float)a.g + ((float)b.g - (float)a.g) * t);
+    c.b = (unsigned char)((float)a.b + ((float)b.b - (float)a.b) * t);
+    c.a = 255;
+    return c;
+}
+
+static void draw_centered(const char *text, int cx, int y, int size, Color color)
+{
+    DrawText(text, cx - MeasureText(text, size) / 2, y, size, color);
+}
+
+/* A heart made of two circles and a triangle. */
+static void draw_heart(float cx, float cy, float s, Color color)
+{
+    DrawCircle((int)(cx - s * 0.25f), (int)(cy - s * 0.12f), s * 0.27f, color);
+    DrawCircle((int)(cx + s * 0.25f), (int)(cy - s * 0.12f), s * 0.27f, color);
+    DrawTriangle((Vector2){ cx - s * 0.51f, cy - s * 0.04f },
+                 (Vector2){ cx, cy + s * 0.5f },
+                 (Vector2){ cx + s * 0.51f, cy - s * 0.04f }, color);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Layout                                                                    */
+/* ------------------------------------------------------------------------- */
+
+Layout layout_compute(const Game *g)
+{
+    Layout l;
+    int avail_w = SCREEN_W - 40;
+    int avail_h = SCREEN_H - HUD_H - BOTTOM_H;
+    int cw = avail_w / g->width;
+    int ch = avail_h / g->height;
+
+    l.cell = (cw < ch) ? cw : ch;
+    if (l.cell > MAX_CELL)
+        l.cell = MAX_CELL;
+    if (l.cell < 4)
+        l.cell = 4;
+    l.ox = (SCREEN_W - l.cell * g->width) / 2;
+    l.oy = HUD_H + (avail_h - l.cell * g->height) / 2;
+    return l;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Particles                                                                 */
+/* ------------------------------------------------------------------------- */
+
+static float frand(Fx *fx)      /* random number from 0 to 1 */
+{
+    fx->rng = fx->rng * 1664525u + 1013904223u;
+    return (float)((fx->rng >> 8) & 0xFFFF) / 65535.0f;
+}
+
+void fx_reset(Fx *fx)
+{
+    memset(fx->particles, 0, sizeof fx->particles);
+    fx->shake = 0.0f;
+    if (fx->rng == 0)
+        fx->rng = 12345u;
+}
+
+void fx_update(Fx *fx, float dt)
+{
+    for (int i = 0; i < MAX_PARTICLES; i++) {
+        Particle *p = &fx->particles[i];
+        if (p->life <= 0.0f)
+            continue;
+        p->life -= dt;
+        p->x += p->vx * dt;
+        p->y += p->vy * dt;
+        p->vy += 120.0f * dt;               /* a little gravity */
+    }
+    fx->shake -= dt * 1.6f;
+    if (fx->shake < 0.0f)
+        fx->shake = 0.0f;
+}
+
+void fx_burst(Fx *fx, const Layout *l, Point cell, Color color, int count)
+{
+    float cx = (float)l->ox + ((float)cell.x + 0.5f) * (float)l->cell;
+    float cy = (float)l->oy + ((float)cell.y + 0.5f) * (float)l->cell;
+
+    for (int n = 0; n < count; n++) {
+        for (int i = 0; i < MAX_PARTICLES; i++) {
+            Particle *p = &fx->particles[i];
+            if (p->life > 0.0f)
+                continue;
+            float angle = frand(fx) * 6.2831853f;
+            float speed = 60.0f + frand(fx) * 180.0f;
+            p->x = cx;
+            p->y = cy;
+            p->vx = cosf(angle) * speed;
+            p->vy = sinf(angle) * speed - 40.0f;
+            p->max_life = 0.35f + frand(fx) * 0.45f;
+            p->life = p->max_life;
+            p->size = 2.0f + frand(fx) * 3.5f;
+            p->color = color;
+            break;
+        }
+    }
+}
+
+static void draw_particles(const Fx *fx)
+{
+    for (int i = 0; i < MAX_PARTICLES; i++) {
+        const Particle *p = &fx->particles[i];
+        if (p->life <= 0.0f)
+            continue;
+        float k = p->life / p->max_life;
+        DrawCircle((int)p->x, (int)p->y, p->size * (0.4f + 0.6f * k), Fade(p->color, k));
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Background                                                                */
+/* ------------------------------------------------------------------------- */
+
+void render_background(float time)
+{
+    ClearBackground((Color){ 10, 12, 32, 255 });
+    DrawRectangleGradientV(0, 0, SCREEN_W, SCREEN_H,
+                           (Color){ 10, 12, 34, 255 }, (Color){ 40, 12, 58, 255 });
+    for (int i = 0; i < 48; i++) {          /* twinkling stars */
+        int x = (i * 197 + 31) % SCREEN_W;
+        int y = (i * 113 + 17) % SCREEN_H;
+        float a = 0.25f + 0.25f * sinf(time * 1.6f + (float)i);
+        DrawCircle(x, y, (i % 5 == 0) ? 2.0f : 1.0f, Fade(WHITE, a));
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* In-game drawing                                                           */
+/* ------------------------------------------------------------------------- */
+
+static void hud_stat(int x, const char *label, const char *value, Color color)
+{
+    DrawText(label, x, 10, 14, (Color){ 150, 160, 200, 255 });
+    DrawText(value, x, 28, 30, color);
+}
+
+static void draw_hud(const Game *g, float time)
+{
+    char text[32];
+
+    DrawRectangle(0, 0, SCREEN_W, HUD_H - 6, (Color){ 6, 8, 24, 200 });
+    DrawRectangle(0, HUD_H - 6, SCREEN_W, 2, (Color){ 0, 220, 255, 120 });
+
+    snprintf(text, sizeof text, "%d", g->score);
+    hud_stat(24, "SCORE", text, (Color){ 120, 255, 170, 255 });
+    snprintf(text, sizeof text, "%d", g->high_score);
+    hud_stat(170, "HIGH", text, (Color){ 255, 215, 90, 255 });
+    snprintf(text, sizeof text, "%d", g->level);
+    hud_stat(316, "LEVEL", text, (Color){ 120, 200, 255, 255 });
+    snprintf(text, sizeof text, "%d", g->length);
+    hud_stat(442, "LENGTH", text, (Color){ 230, 230, 255, 255 });
+    snprintf(text, sizeof text, "%d/%d", g->foods_eaten, WIN_FOODS);
+    hud_stat(580, "FOOD", text, (Color){ 255, 130, 150, 255 });
+
+    DrawText("LIVES", 740, 10, 14, (Color){ 150, 160, 200, 255 });
+    for (int i = 0; i < MAX_LIVES; i++) {
+        Color c = (i < g->lives) ? (Color){ 255, 70, 110, 255 } : (Color){ 60, 64, 90, 255 };
+        draw_heart(758.0f + (float)i * 40.0f, 46.0f, 28.0f, c);
+    }
+
+    if (g->speed_ticks_left > 0) {          /* speed boost timer bar */
+        float k = (float)g->speed_ticks_left / (float)SPEED_BOOST_TICKS;
+        float pulse = 0.7f + 0.3f * sinf(time * 14.0f);
+        DrawRectangle(24, HUD_H - 12, 300, 4, (Color){ 60, 40, 10, 255 });
+        DrawRectangle(24, HUD_H - 12, (int)(300.0f * k), 4, Fade((Color){ 255, 170, 40, 255 }, pulse));
+        DrawText("SPEED", 332, HUD_H - 18, 12, (Color){ 255, 190, 80, 255 });
+    }
+}
+
+static void draw_eyes(Dir dir, float cx, float cy, float cell)
+{
+    static const float fwd[4][2]  = { {0, -1}, {-1, 0}, {0, 1}, {1, 0} };
+    float fx = fwd[dir][0], fy = fwd[dir][1];
+    float px = -fy, py = fx;                /* sideways direction */
+    float r = cell * 0.13f;
+
+    for (int side = -1; side <= 1; side += 2) {
+        float ex = cx + fx * cell * 0.12f + px * (float)side * cell * 0.20f;
+        float ey = cy + fy * cell * 0.12f + py * (float)side * cell * 0.20f;
+        DrawCircle((int)ex, (int)ey, r, WHITE);
+        DrawCircle((int)(ex + fx * r * 0.45f), (int)(ey + fy * r * 0.45f), r * 0.55f, (Color){ 10, 20, 30, 255 });
+    }
+}
+
+static void draw_cell_contents(const Game *g, const Layout *l, int x, int y, float time)
+{
+    float cell = (float)l->cell;
+    float px = (float)(l->ox + x * l->cell);
+    float py = (float)(l->oy + y * l->cell);
+    float cx = px + cell / 2.0f;
+    float cy = py + cell / 2.0f;
+
+    switch (g->grid[y][x]) {
+    case CELL_WALL: {
+        Rectangle r = { px + cell * 0.06f, py + cell * 0.06f, cell * 0.88f, cell * 0.88f };
+        DrawRectangleRounded(r, 0.25f, 4, (Color){ 120, 126, 156, 255 });
+        Rectangle in = { px + cell * 0.18f, py + cell * 0.18f, cell * 0.64f, cell * 0.64f };
+        DrawRectangleRounded(in, 0.25f, 4, (Color){ 84, 90, 122, 255 });
+        break;
+    }
+    case CELL_FOOD: {
+        float pulse = 1.0f + 0.12f * sinf(time * 6.0f);
+        float rad = cell * 0.28f * pulse;
+        DrawCircle((int)cx, (int)cy, rad * 2.0f, Fade((Color){ 255, 60, 90, 255 }, 0.12f));
+        DrawCircle((int)cx, (int)cy, rad * 1.5f, Fade((Color){ 255, 60, 90, 255 }, 0.22f));
+        DrawCircle((int)cx, (int)cy, rad, (Color){ 255, 70, 100, 255 });
+        DrawCircle((int)(cx - rad * 0.3f), (int)(cy - rad * 0.3f), rad * 0.3f, Fade(WHITE, 0.8f));
+        break;
+    }
+    case CELL_SPECIAL: {
+        float pulse = 1.0f + 0.1f * sinf(time * 7.0f);
+        float rad = cell * 0.42f * pulse;
+        DrawCircle((int)cx, (int)cy, rad * 1.6f, Fade((Color){ 200, 80, 255, 255 }, 0.14f));
+        /* a spinning square looks like a spinning diamond */
+        DrawRectanglePro((Rectangle){ cx, cy, rad * 1.55f, rad * 1.55f },
+                         (Vector2){ rad * 0.775f, rad * 0.775f }, time * 90.0f, (Color){ 190, 90, 255, 255 });
+        DrawRectanglePro((Rectangle){ cx, cy, rad * 1.06f, rad * 1.06f },
+                         (Vector2){ rad * 0.53f, rad * 0.53f }, time * 90.0f, (Color){ 250, 215, 255, 255 });
+        {
+            int fs = (int)(cell * 0.55f);
+            if (fs >= 8)
+                draw_centered("?", (int)cx, (int)(cy - (float)fs / 2.0f), fs, (Color){ 110, 30, 160, 255 });
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static void draw_snake(const Game *g, const Layout *l)
+{
+    float cell = (float)l->cell;
+    float pad = cell * 0.08f;
+    Color head_c = { 110, 255, 160, 255 };
+    Color tail_c = { 0, 130, 120, 255 };
+
+    for (int i = g->length - 1; i >= 0; i--) {      /* tail first, head last (on top) */
+        Point s = game_segment(g, i);
+        float t = (g->length > 1) ? (float)i / (float)(g->length - 1) : 0.0f;
+        Color c = mix(head_c, tail_c, t);
+        float px = (float)(l->ox + s.x * l->cell);
+        float py = (float)(l->oy + s.y * l->cell);
+        float grow = (i == 0) ? cell * 0.04f : 0.0f;
+        Rectangle r = { px + pad - grow, py + pad - grow, cell - 2.0f * pad + 2.0f * grow, cell - 2.0f * pad + 2.0f * grow };
+
+        if (i == 0)
+            DrawRectangleRounded((Rectangle){ r.x - 3, r.y - 3, r.width + 6, r.height + 6 }, 0.5f, 6,
+                                 Fade((Color){ 80, 255, 170, 255 }, 0.25f));
+        DrawRectangleRounded(r, 0.45f, 6, c);
+        if (i == 0)
+            draw_eyes(g->dir, px + cell / 2.0f, py + cell / 2.0f, cell);
+    }
+}
+
+void render_game(const Game *g, const Fx *fx, float time)
+{
+    Layout l = layout_compute(g);
+    char hint[96];
+
+    render_background(time);
+
+    if (fx->shake > 0.0f) {                 /* screen shake moves only the map */
+        l.ox += (int)(sinf(time * 90.0f) * fx->shake * 9.0f);
+        l.oy += (int)(cosf(time * 77.0f) * fx->shake * 9.0f);
+    }
+
+    /* map frame */
+    DrawRectangle(l.ox - 6, l.oy - 6, l.cell * g->width + 12, l.cell * g->height + 12, (Color){ 0, 220, 255, 60 });
+    DrawRectangle(l.ox - 3, l.oy - 3, l.cell * g->width + 6, l.cell * g->height + 6, (Color){ 4, 6, 20, 255 });
+
+    for (int y = 0; y < g->height; y++) {   /* checkerboard floor */
+        for (int x = 0; x < g->width; x++) {
+            Color c = ((x + y) % 2 == 0) ? (Color){ 18, 22, 52, 255 } : (Color){ 23, 28, 62, 255 };
+            DrawRectangle(l.ox + x * l.cell, l.oy + y * l.cell, l.cell, l.cell, c);
+        }
+    }
+    for (int y = 0; y < g->height; y++)
+        for (int x = 0; x < g->width; x++)
+            draw_cell_contents(g, &l, x, y, time);
+
+    draw_snake(g, &l);
+    draw_particles(fx);
+    draw_hud(g, time);
+
+    /* message on the left, key help on the right, so they never overlap */
+    snprintf(hint, sizeof hint, "%s", g->message);
+    DrawText(hint, 24, SCREEN_H - 26, 20, (Color){ 220, 230, 255, 255 });
+    {
+        const char *help = "WASD / Arrows: move   P: pause   M: sound";
+        DrawText(help, SCREEN_W - MeasureText(help, 14) - 24, SCREEN_H - 24, 14, (Color){ 120, 130, 170, 255 });
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Menu, overlays, goodbye screen                                            */
+/* ------------------------------------------------------------------------- */
+
+static void draw_input_box(int x, int y, const char *label, const char *value, bool active, float time)
+{
+    Rectangle box = { (float)x, (float)y, 150.0f, 58.0f };
+    Color border = active ? (Color){ 0, 230, 255, 255 } : (Color){ 80, 90, 130, 255 };
+    char text[8];
+
+    DrawText(label, x, y - 24, 18, (Color){ 170, 180, 220, 255 });
+    DrawRectangleRounded(box, 0.2f, 6, (Color){ 8, 10, 30, 255 });
+    DrawRectangleLinesEx(box, active ? 3.0f : 2.0f, border);
+    snprintf(text, sizeof text, "%s%s", value, (active && fmodf(time, 1.0f) < 0.5f) ? "_" : "");
+    DrawText(text, x + 20, y + 11, 36, WHITE);
+}
+
+void render_menu(const char *width_text, const char *height_text, int field,
+                 const char *error, int high_score, bool muted_known, bool muted, float time)
+{
+    char text[64];
+
+    render_background(time);
+
+    /* title with a gentle glow */
+    draw_centered("NEON SNAKE", SCREEN_W / 2 + 3, 63, 84, Fade((Color){ 0, 220, 255, 255 }, 0.35f));
+    draw_centered("NEON SNAKE", SCREEN_W / 2, 60, 84, (Color){ 120, 255, 170, 255 });
+    draw_centered("Eat food. Dodge obstacles. Survive.", SCREEN_W / 2, 154, 22, (Color){ 190, 200, 240, 255 });
+
+    snprintf(text, sizeof text, "Map width  (%d-%d)", MIN_SIZE, MAX_WIDTH);
+    draw_input_box(SCREEN_W / 2 - 290, 230, text, width_text, field == 0, time);
+    snprintf(text, sizeof text, "Map height  (%d-%d)", MIN_SIZE, MAX_HEIGHT);
+    draw_input_box(SCREEN_W / 2 + 70, 230, text, height_text, field == 1, time);
+
+    if (error != NULL && error[0] != '\0')
+        draw_centered(error, SCREEN_W / 2, 304, 20, (Color){ 255, 110, 110, 255 });
+    draw_centered("Type numbers   |   TAB or UP/DOWN: switch box   |   LEFT/RIGHT: change   |   ENTER: start",
+                  SCREEN_W / 2, 336, 16, (Color){ 140, 150, 190, 255 });
+
+    /* legend */
+    DrawCircle(250, 410, 12, (Color){ 255, 70, 100, 255 });
+    DrawText("Food: the snake grows", 276, 400, 20, (Color){ 220, 225, 250, 255 });
+    DrawRectanglePro((Rectangle){ 250, 450, 21, 21 }, (Vector2){ 10.5f, 10.5f }, time * 90.0f,
+                     (Color){ 190, 90, 255, 255 });
+    DrawText("?", 246, 441, 18, (Color){ 250, 215, 255, 255 });
+    DrawText("Booster food: a random booster", 276, 440, 20, (Color){ 220, 225, 250, 255 });
+    DrawText("Speed Booster   Size Reducer   Extra Life", 276, 470, 18, (Color){ 170, 180, 220, 255 });
+    DrawRectangleRounded((Rectangle){ 238, 497, 24, 24 }, 0.25f, 4, (Color){ 120, 126, 156, 255 });
+    DrawText("Obstacle: avoid it", 276, 498, 20, (Color){ 220, 225, 250, 255 });
+
+    snprintf(text, sizeof text, "High score: %d", high_score);
+    draw_centered(text, SCREEN_W / 2, 560, 24, (Color){ 255, 215, 90, 255 });
+    snprintf(text, sizeof text, "Every %d foods = next level.  Eat %d foods to win.", FOODS_PER_LEVEL, WIN_FOODS);
+    draw_centered(text, SCREEN_W / 2, 596, 16, (Color){ 140, 150, 190, 255 });
+    if (muted_known)
+        DrawText(muted ? "Sound: OFF (M)" : "Sound: ON (M)", SCREEN_W - 150, 16, 16, (Color){ 140, 150, 190, 255 });
+}
+
+void render_overlay(const char *title, const char *line1, const char *line2, Color accent)
+{
+    Rectangle panel = { (float)(SCREEN_W / 2 - 350), (float)(SCREEN_H / 2 - 120), 700.0f, 240.0f };
+
+    DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 0, 0, 10, 150 });
+    DrawRectangleRounded(panel, 0.08f, 8, (Color){ 10, 12, 34, 240 });
+    DrawRectangleLinesEx(panel, 3.0f, accent);
+    draw_centered(title, SCREEN_W / 2, SCREEN_H / 2 - 92, 60, accent);
+    draw_centered(line1, SCREEN_W / 2, SCREEN_H / 2 - 4, 24, (Color){ 225, 230, 255, 255 });
+    draw_centered(line2, SCREEN_W / 2, SCREEN_H / 2 + 52, 20, (Color){ 150, 160, 205, 255 });
+}
+
+void render_bye(float time)
+{
+    render_background(time);
+    draw_centered("Thanks for playing!", SCREEN_W / 2, SCREEN_H / 2 - 40, 56, (Color){ 120, 255, 170, 255 });
+    draw_centered("Close this window or refresh the page to play again.", SCREEN_W / 2, SCREEN_H / 2 + 36, 22,
+                  (Color){ 190, 200, 240, 255 });
+}
