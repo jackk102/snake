@@ -1,5 +1,5 @@
 /*
- * music.c - song data, audio synthesis and chart building. See music.h.
+ * music.c - song data and audio synthesis. See music.h.
  *
  * Music grid: every bar has 16 steps (sixteenth notes).
  * Text patterns below use one character per step:
@@ -9,7 +9,7 @@
  *
  * AI DISCLOSURE: written with the help of Claude (Anthropic). The synthesis
  * code (add_tone, drum voices, mixing) and the song patterns are AI-assisted;
- * I tuned the tempos and styles by listening and by checking the chart sync.
+ * I tuned the tempos and styles by listening and by checking where the kick drums fall.
  */
 #include "music.h"
 
@@ -26,12 +26,12 @@
 /* ------------------------------------------------------------------------- */
 
 static const SongDef SONGS[SONG_COUNT] = {
-    /* name              bpm bars key prog lead drum diff lead_vol */
-    { "Neon Lobby",       70,  8,  -5,  1,   0,   1,   0,  0.10f },
-    { "Neon Drive",      84, 16,   0,  0,   0,   2,   0,  0.14f },
-    { "Festival Lights",  70, 16,   5,  0,   0,   2,   0,  0.18f },
-    { "Night Market",    78, 20,   0,  2,   0,   2,   1,  0.18f },
-    { "Turbo Snake",     92, 24,  -2,  1,   1,   3,   2,  0.16f },
+    /* name              bpm bars key prog lead drum lead_vol */
+    { "Neon Lobby",       70,  8,  -5,  1,   0,   1,  0.10f },
+    { "Neon Drive",      84, 16,   0,  0,   0,   2,  0.14f },
+    { "Festival Lights",  70, 16,   5,  0,   0,   2,  0.18f },
+    { "Night Market",    78, 20,   0,  2,   0,   2,  0.18f },
+    { "Turbo Snake",     92, 24,  -2,  1,   1,   3,  0.16f },
 };
 
 const SongDef *music_song(int id)
@@ -316,58 +316,4 @@ short *music_render(const SongDef *song, int *frames)
     free(m.mix);
     *frames = total;
     return out;
-}
-
-/* ------------------------------------------------------------------------- */
-/* Rhythm chart                                                              */
-/* ------------------------------------------------------------------------- */
-
-/*
- * Fill `out` (if not NULL) and return the number of notes. Rules:
- *   - every kick is a red DON, every snare is a blue KA            (all levels)
- *   - normal and hard: melody notes that start on an 8th-note step and do not
- *     collide with a drum note are added; a high note is KA, a low note DON.
- *   - the first bar has no notes: it is the count-in.
- */
-static int build_chart(const SongDef *s, ChartNote *out)
-{
-    const char *ks = DRUM_KS[s->drum_style];
-    int count = 0;
-
-    for (int bar = 1; bar < s->bars; bar++) {
-        for (int step = 0; step < STEPS_PER_BAR; step++) {
-            int type = -1;
-
-            if (ks[step] == 'K')
-                type = NOTE_DON;
-            else if (ks[step] == 'S')
-                type = NOTE_KA;
-            else if (s->difficulty >= 1 && step % 2 == 0) {
-                int idx = lead_index(lead_char(s, bar, step));
-                if (idx >= 0)
-                    type = (idx >= 5) ? NOTE_KA : NOTE_DON;
-            }
-            if (type < 0)
-                continue;
-            if (out != NULL) {
-                out[count].time = (float)((double)(bar * STEPS_PER_BAR + step) * 15.0 / (double)s->bpm);
-                out[count].type = (unsigned char)type;
-                out[count].judged = 0;
-            }
-            count++;
-        }
-    }
-    return count;
-}
-
-ChartNote *music_chart(const SongDef *song, int *count)
-{
-    int n = build_chart(song, NULL);
-    ChartNote *notes = malloc((size_t)(n > 0 ? n : 1) * sizeof *notes);
-
-    if (notes == NULL)
-        return NULL;
-    build_chart(song, notes);
-    *count = n;
-    return notes;
 }

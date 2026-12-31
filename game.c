@@ -103,6 +103,12 @@ bool game_create(Game *g, int width, int height)
     return true;
 }
 
+void game_add_bonus(Game *g, int points)
+{
+    if (g->state == STATE_RUNNING && points > 0)
+        g->score += points;
+}
+
 void game_destroy(Game *g)
 {
     if (g->grid != NULL) {
