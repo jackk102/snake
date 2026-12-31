@@ -6,6 +6,7 @@
  */
 #include "render.h"
 
+#include "boss.h"
 #include "music.h"
 
 #include <math.h>
@@ -289,14 +290,23 @@ static void draw_hud(const Game *g, float time)
 
     snprintf(text, sizeof text, "%d", g->score);
     hud_stat(24, "SCORE", text, (Color){ 120, 255, 170, 255 });
-    snprintf(text, sizeof text, "%d", g->high_score);
-    hud_stat(170, "HIGH", text, (Color){ 255, 215, 90, 255 });
-    snprintf(text, sizeof text, "%d", g->level);
-    hud_stat(316, "LEVEL", text, (Color){ 120, 200, 255, 255 });
+    if (g->boss_level) {                    /* boss level: the Demon King's health instead of HIGH / LEVEL */
+        boss_draw_hp_bar(170, 10, 250, g->swords_left, g->swords_total, time);
+    } else {
+        snprintf(text, sizeof text, "%d", g->high_score);
+        hud_stat(170, "HIGH", text, (Color){ 255, 215, 90, 255 });
+        snprintf(text, sizeof text, "%d", g->level);
+        hud_stat(316, "LEVEL", text, (Color){ 120, 200, 255, 255 });
+    }
     snprintf(text, sizeof text, "%d", g->length);
     hud_stat(442, "LENGTH", text, (Color){ 230, 230, 255, 255 });
-    snprintf(text, sizeof text, "%d/%d", g->foods_eaten, WIN_FOODS);
-    hud_stat(580, "FOOD", text, (Color){ 255, 130, 150, 255 });
+    if (g->boss_level) {
+        snprintf(text, sizeof text, "%d/%d", g->swords_total - g->swords_left, g->swords_total);
+        hud_stat(580, "SWORDS", text, (Color){ 255, 225, 120, 255 });
+    } else {
+        snprintf(text, sizeof text, "%d/%d", g->foods_eaten, WIN_FOODS);
+        hud_stat(580, "FOOD", text, (Color){ 255, 130, 150, 255 });
+    }
 
     DrawText("LIVES", 740, 10, 14, (Color){ 150, 160, 200, 255 });
     for (int i = 0; i < MAX_LIVES; i++) {
@@ -381,6 +391,9 @@ static void draw_cell_contents(const Game *g, const Layout *l, int x, int y, flo
         }
         break;
     }
+    case CELL_SWORD:
+        boss_draw_sword(cx, cy + cell * 0.08f, cell * 1.5f, sinf(time * 2.0f + (float)(x * 3 + y)) * 6.0f, 1.0f, time);
+        break;
     default:
         break;
     }
@@ -672,6 +685,8 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     Color glow = ColorFromHSV(lt->hue, 0.85f, 1.0f);
 
     render_background(time, lt);
+    if (g->boss_level)                      /* the Demon King's land: everything turns dark red */
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade((Color){ 70, 0, 12, 255 }, 0.45f));
 
     if (fx->shake > 0.0f) {                 /* screen shake moves only the map */
         l.ox += (int)(sinf(time * 90.0f) * fx->shake * 9.0f);
@@ -691,6 +706,8 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     for (int y = 0; y < g->height; y++) {   /* checkerboard floor */
         for (int x = 0; x < g->width; x++) {
             Color c = ((x + y) % 2 == 0) ? (Color){ 18, 22, 52, 255 } : (Color){ 23, 28, 62, 255 };
+            if (g->boss_level)
+                c = ((x + y) % 2 == 0) ? (Color){ 38, 12, 28, 255 } : (Color){ 46, 15, 34, 255 };
             DrawRectangle(l.ox + x * l.cell, l.oy + y * l.cell, l.cell, l.cell, c);
             {                               /* very light pattern inside every square */
                 int cx = l.ox + x * l.cell + l.cell / 2;
@@ -706,7 +723,10 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
             }
         }
     }
-    draw_floor_space(g, &l, time, lt);
+    if (g->boss_level)
+        boss_draw_arena_decor(&l, g, time);
+    else
+        draw_floor_space(g, &l, time, lt);
     for (int y = 0; y < g->height; y++)
         for (int x = 0; x < g->width; x++)
             draw_cell_contents(g, &l, x, y, time);

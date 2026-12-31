@@ -412,8 +412,9 @@ void game_step(Game *g)
 
     Cell target = g->grid[ny][nx];
     bool ate = (target == CELL_FOOD || target == CELL_SPECIAL);
+    bool sword = (target == CELL_SWORD);
 
-    if (!ate)
+    if (!ate && !sword)
         snake_pop_tail(g);                /* normal move: tail follows head     */
     snake_push_head(g, (Point){ nx, ny });
     g->event_cell = (Point){ nx, ny };
@@ -434,6 +435,21 @@ void game_step(Game *g)
             set_message(g, "Slow-mo ended.");
     }
 
+    if (sword) {                          /* boss level: every sword hurts the Demon King */
+        char text[64];
+
+        g->swords_left--;
+        g->score += SWORD_POINTS * g->score_mult;
+        g->events |= EV_SWORD;
+        snprintf(text, sizeof text, "Sword! %d left to defeat the Demon King.", g->swords_left);
+        set_message(g, text);
+        if (g->swords_left <= 0) {
+            g->state = STATE_WON;
+            g->events |= EV_WIN;
+            set_message(g, "The Demon King is defeated!");
+        }
+        return;
+    }
     if (ate) {
         g->foods_eaten++;
         g->score += (target == CELL_SPECIAL ? SPECIAL_POINTS : FOOD_POINTS) * g->level * g->score_mult;
@@ -457,8 +473,8 @@ void game_step(Game *g)
 /* Start of a round                                                          */
 /* ------------------------------------------------------------------------- */
 
-/* Reset all per-game values (the map must already be allocated). */
-void game_reset(Game *g)
+/* Clear the map and reset every per-game value (the map must already be allocated). */
+static void reset_common(Game *g)
 {
     for (int y = 0; y < g->height; y++)
         memset(g->grid[y], CELL_EMPTY, (size_t)g->width * sizeof **g->grid);
@@ -474,13 +490,48 @@ void game_reset(Game *g)
     g->slow_ticks_left = 0;
     g->score_mult = 1;
     g->base_tick_ms = BASE_TICK_MS;
+    g->boss_level = false;
+    g->swords_left = 0;
+    g->swords_total = 0;
     g->pulse_count = 0;
     g->pulse_on = false;
     g->events = 0;
+}
+
+/* Start a normal round. */
+void game_reset(Game *g)
+{
+    reset_common(g);
     set_message(g, "Good luck!");
 
     snake_init(g);
     spawn_obstacles(g, g->width * g->height / 50);
     spawn_pulses(g, PULSES_START);
     spawn_food(g);
+}
+
+/* Place the swords of the boss level (at least 3 cells away from the snake). */
+static void spawn_swords(Game *g, int count)
+{
+    for (int i = 0; i < count; i++) {
+        Point p;
+        if (!pick_empty_cell(g, 3, &p))
+            return;
+        g->grid[p.y][p.x] = CELL_SWORD;
+        g->swords_total++;
+        g->swords_left++;
+    }
+}
+
+void game_reset_boss(Game *g)
+{
+    reset_common(g);
+    g->boss_level = true;
+    g->lives = BOSS_LIVES;
+    set_message(g, "Collect ALL the swords to defeat the Demon King!");
+
+    snake_init(g);
+    spawn_obstacles(g, g->width * g->height / 60);
+    spawn_pulses(g, BOSS_PULSES);
+    spawn_swords(g, BOSS_SWORDS);
 }

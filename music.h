@@ -18,6 +18,7 @@ typedef enum {
     SONG_FESTIVAL,                  /* the snake moves and you press keys in     */
     SONG_MARKET,                    /* time with their beat                      */
     SONG_TURBO,
+    SONG_BOSS,                      /* the Demon King's theme (not in the song menu) */
     SONG_COUNT
 } SongId;
 

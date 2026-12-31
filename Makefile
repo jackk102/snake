@@ -4,10 +4,16 @@
 #   make run    build and run it
 #   make clean
 
-SRC     = main.c app.c game.c render.c sound.c music.c rhythm.c
-HEADERS = app.h game.h render.h sound.h music.h rhythm.h
+SRC     = main.c app.c game.c render.c sound.c music.c rhythm.c boss.c
+HEADERS = app.h game.h render.h sound.h music.h rhythm.h boss.h
 CFLAGS ?= -std=c11 -Wall -Wextra -O2
 RAYLIB ?= deps/raylib/src
+
+# Quick test of the hidden boss level:  make run BOSS_SCORE=60
+ifdef BOSS_SCORE
+CFLAGS += -DBOSS_SCORE=$(BOSS_SCORE)
+.PHONY: snake
+endif
 
 UNAME := $(shell uname -s)
 ifeq ($(UNAME),Darwin)

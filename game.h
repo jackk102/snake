@@ -51,6 +51,18 @@
 #define PULSES_PER_LEVEL    1     /* extra beat obstacles at each level up    */
 #define MAX_PULSES          16
 
+/* Hidden boss level: reach BOSS_SCORE points and the snake wanders into the Demon King's land. */
+#ifndef BOSS_SCORE
+#define BOSS_SCORE          500   /* total score that triggers the hidden level (testing: make run BOSS_SCORE=60) */
+#endif
+#define BOSS_SWORDS         8     /* swords lying on the ground: collect them ALL to beat the boss */
+#define BOSS_LIVES          3     /* hearts the snake has in the boss level   */
+#define BOSS_PULSES         3     /* the Demon King's fire: beat obstacles    */
+#define SWORD_POINTS        50    /* points for one sword                     */
+#define BOSS_REWARD         100   /* bonus points for defeating the Demon King */
+#define BOSS_MIN_W          14    /* the boss arena is at least this big      */
+#define BOSS_MIN_H          10
+
 /* ------------------------------------------------------------------------- */
 /* Types                                                                     */
 /* ------------------------------------------------------------------------- */
@@ -61,7 +73,8 @@ typedef enum {
     CELL_WALL,      /* obstacle */
     CELL_SNAKE,
     CELL_FOOD,      /* normal food */
-    CELL_SPECIAL    /* booster food: gives a random booster */
+    CELL_SPECIAL,   /* booster food: gives a random booster */
+    CELL_SWORD      /* boss level only: collect all of them to win */
 } Cell;
 
 typedef enum { DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT } Dir;
@@ -95,6 +108,7 @@ typedef struct {
 #define EV_WIN      (1u << 8)   /* the player won                            */
 #define EV_GHOST    (1u << 9)   /* Ghost mode was applied                    */
 #define EV_SLOW     (1u << 10)  /* Slow-mo was applied                       */
+#define EV_SWORD    (1u << 11)  /* picked up a sword (boss level)            */
 
 typedef struct {
     /* --- map --- */
@@ -124,6 +138,11 @@ typedef struct {
     int score_mult;         /* points for food are multiplied by this (Fever = 2); set by the rhythm code */
     int base_tick_ms;       /* delay between moves at level 1 (set from the speed choice)            */
 
+    /* --- hidden boss level --- */
+    bool boss_level;        /* true while this Game is the boss arena            */
+    int swords_left;        /* swords still on the map; 0 = the Demon King falls */
+    int swords_total;
+
     /* --- beat obstacles: deadly only while pulse_on is true (set by the rhythm code) --- */
     Point pulses[MAX_PULSES];
     int pulse_count;
@@ -150,6 +169,13 @@ void game_destroy(Game *g);
 
 /* Start a fresh round on the already allocated map (keeps high_score). */
 void game_reset(Game *g);
+
+/*
+ * Turn the (already allocated) map into the Demon King's arena: no food, a few
+ * obstacles and fire, and BOSS_SWORDS swords on the ground. Collect all of
+ * them to win. Keeps nothing from the previous round.
+ */
+void game_reset_boss(Game *g);
 
 /* Remember a turn; it is applied at the start of the next step. */
 void game_queue_turn(Game *g, Dir d);

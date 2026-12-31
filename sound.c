@@ -97,6 +97,9 @@ void sfx_init(Sfx *s)
     static const float win[]     = { 523, 659, 784, 1047, 784, 1047 };
     static const float don[]     = { 180 };       /* deep drum: the center of the taiko */
     static const float ka[]      = { 900 };       /* sharp click: the rim               */
+    static const float sword[]   = { 1568, 2093, 2637 };   /* metal "ting"                       */
+    static const float warning[] = { 440, 660, 440, 660, 440, 660 };   /* alarm siren                */
+    static const float roar[]    = { 70, 60, 50 };         /* the Demon King's growl             */
 
     s->eat     = synth(eat,     2, 0.06f, WAVE_SQUARE, 0.35f,  0.0f);
     s->special = synth(special, 3, 0.06f, WAVE_SQUARE, 0.35f,  0.0f);
@@ -109,6 +112,9 @@ void sfx_init(Sfx *s)
     s->win     = synth(win,     6, 0.11f, WAVE_SINE,   0.55f,  0.0f);
     s->hit_don = synth(don,     1, 0.14f, WAVE_SINE,   0.90f, -0.45f);
     s->hit_ka  = synth(ka,      1, 0.07f, WAVE_NOISE,  0.45f,  0.0f);
+    s->sword   = synth(sword,   3, 0.06f, WAVE_SINE,   0.55f,  0.0f);
+    s->warning = synth(warning, 6, 0.22f, WAVE_SQUARE, 0.30f,  0.25f);
+    s->roar    = synth(roar,    3, 0.30f, WAVE_NOISE,  0.55f, -0.3f);
 }
 
 /* Play the single most important sound for this step. */
@@ -119,6 +125,7 @@ void sfx_play_events(Sfx *s, unsigned events)
 
     if (events & EV_DIE)          PlaySound(s->die);
     else if (events & EV_WIN)     PlaySound(s->win);
+    else if (events & EV_SWORD)   PlaySound(s->sword);
     else if (events & EV_LEVEL)   PlaySound(s->level);
     else if (events & EV_BOUNCE)  PlaySound(s->bounce);
     else if (events & EV_SPEED)   PlaySound(s->speed);
@@ -128,6 +135,15 @@ void sfx_play_events(Sfx *s, unsigned events)
     else if (events & EV_LIFE)    PlaySound(s->life);
     else if (events & EV_SPECIAL) PlaySound(s->special);
     else if (events & EV_EAT)     PlaySound(s->eat);
+}
+
+void sfx_play_cue(Sfx *s, SfxCue cue)
+{
+    if (!s->ready || s->muted)
+        return;
+    if (cue == CUE_WARNING)         PlaySound(s->warning);
+    else if (cue == CUE_ROAR)       PlaySound(s->roar);
+    else if (cue == CUE_SWORD_FALL) PlaySound(s->sword);
 }
 
 void sfx_play_hit(Sfx *s, bool perfect)
@@ -231,6 +247,9 @@ void sfx_shutdown(Sfx *s)
     UnloadSound(s->win);
     UnloadSound(s->hit_don);
     UnloadSound(s->hit_ka);
+    UnloadSound(s->sword);
+    UnloadSound(s->warning);
+    UnloadSound(s->roar);
     for (int i = 0; i < SONG_COUNT; i++)
         if (s->song_loaded[i])
             UnloadSound(s->songs[i]);

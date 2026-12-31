@@ -31,11 +31,24 @@ typedef struct {
     int  digit;                   /* 0-9 typed this frame, or -1              */
 } Input;
 
-typedef enum { SCREEN_MENU, SCREEN_PLAY, SCREEN_PAUSE, SCREEN_OVER, SCREEN_BYE, SCREEN_HELP } Screen;
+typedef enum {
+    SCREEN_MENU, SCREEN_PLAY, SCREEN_PAUSE, SCREEN_OVER, SCREEN_BYE, SCREEN_HELP,
+    SCREEN_BOSS_INTRO,            /* WARNING animation + story film before the boss level */
+    SCREEN_BOSS_END               /* "defeated" or "retreat" screen after the boss level  */
+} Screen;
 
 typedef struct {
     Game game;
     bool game_ready;              /* true while game.grid is allocated        */
+
+    /* hidden boss level: the normal game is parked in saved_game while the arena is in `game` */
+    Game saved_game;
+    bool saved_ready;             /* true while saved_game.grid is allocated  */
+    bool boss_done;               /* the boss level was already offered in this run */
+    bool boss_won;
+    float scene_time;             /* seconds since the boss opening / ending began */
+    int cue_stage;                /* sound cues of the opening that were already played */
+    int sword_cues;
     Screen screen;
 
     char text[2][4];              /* the two menu boxes: width, height        */

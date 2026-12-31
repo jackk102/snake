@@ -5,6 +5,8 @@
  */
 #include "app.h"
 
+#include "boss.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,6 +75,10 @@ static void highscore_save(int value)
 
 static void free_game(App *app)
 {
+    if (app->saved_ready) {             /* the parked normal game (boss level was running) */
+        game_destroy(&app->saved_game);
+        app->saved_ready = false;
+    }
     if (app->game_ready) {
         game_destroy(&app->game);
         app->game_ready = false;
@@ -99,6 +105,7 @@ static void start_game(App *app, int width, int height)
         app->play_song = PLAY_SONG_FIRST + app->song_choice - 1;
     app->step_ready = false;
     app->new_record = false;
+    app->boss_done = false;
     app->error[0] = '\0';
     app->screen = SCREEN_PLAY;
 }
@@ -211,6 +218,8 @@ static void show_effects(App *app)
         fx_burst(&app->fx, &l, g->event_cell, (Color){ 255, 90, 120, 255 }, 14);
     if (g->events & EV_SPECIAL)
         fx_burst(&app->fx, &l, g->event_cell, (Color){ 200, 110, 255, 255 }, 26);
+    if (g->events & EV_SWORD)
+        fx_burst(&app->fx, &l, g->event_cell, (Color){ 255, 225, 120, 255 }, 24);
     if (g->events & EV_SPEED)
         fx_burst(&app->fx, &l, g->event_cell, (Color){ 255, 190, 60, 255 }, 20);
     if (g->events & EV_LIFE)
@@ -261,6 +270,109 @@ static void judge_press(App *app)
     }
 }
 
+/* ------------------------------------------------------------------------- */
+/* Hidden boss level                                                         */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The score reached BOSS_SCORE: park the normal game in saved_game and build
+ * the Demon King's arena in `game`. Everything else (rendering, rhythm, input)
+ * keeps working on `game`, it just happens to be the arena now.
+ */
+static void boss_begin(App *app)
+{
+    int w = (app->game.width < BOSS_MIN_W) ? BOSS_MIN_W : app->game.width;
+    int h = (app->game.height < BOSS_MIN_H) ? BOSS_MIN_H : app->game.height;
+    Game arena;
+
+    app->boss_done = true;                      /* offered once per run, even if it fails below */
+    if (!game_create(&arena, w, h))
+        return;                                 /* out of memory: just keep playing */
+    app->saved_game = app->game;
+    app->saved_ready = true;
+    app->game = arena;
+    game_reset_boss(&app->game);
+    game_set_speed(&app->game, app->speed);
+    app->game.high_score = app->saved_game.high_score;
+    app->game.score = app->saved_game.score;     /* the score carries on into the arena */
+
+    app->screen = SCREEN_BOSS_INTRO;
+    app->scene_time = 0.0f;
+    app->cue_stage = 0;
+    app->sword_cues = 0;
+    app->boss_won = false;
+}
+
+/* Play the sound effects of the opening at the right moments. */
+static void boss_intro_cues(App *app)
+{
+    float t = app->scene_time;
+    int due = (int)floorf((t - (BOSS_SCENE_D_START + 0.75f)) / BOSS_SWORD_DELAY) + 1;
+
+    if (app->cue_stage == 0) {                  /* the siren starts with the animation */
+        sfx_play_cue(&app->sfx, CUE_WARNING);
+        app->cue_stage = 1;
+    }
+    if (app->cue_stage == 1 && t >= BOSS_SCENE_C_START + 0.4f) {
+        sfx_play_cue(&app->sfx, CUE_ROAR);      /* the Demon King growls */
+        app->cue_stage = 2;
+    }
+    if (due > BOSS_SWORDS)
+        due = BOSS_SWORDS;
+    while (app->sword_cues < due) {             /* one "ting" for every sword that lands */
+        sfx_play_cue(&app->sfx, CUE_SWORD_FALL);
+        app->sword_cues++;
+    }
+}
+
+static void boss_intro_update(App *app, const Input *in)
+{
+    boss_intro_cues(app);
+    if (app->scene_time >= BOSS_INTRO_SEC || (in->enter && app->scene_time > BOSS_WARNING_SEC + 1.0f)) {
+        app->screen = SCREEN_PLAY;              /* the fight begins */
+        app->step_ready = false;
+    }
+}
+
+/* The boss arena ended (all swords collected, or the snake died). */
+static void boss_finish(App *app)
+{
+    app->boss_won = (app->game.state == STATE_WON);
+    app->screen = SCREEN_BOSS_END;
+    app->scene_time = 0.0f;
+    if (!app->boss_won)
+        sfx_play_cue(&app->sfx, CUE_ROAR);
+}
+
+/* Throw the arena away and go on with the parked normal game. */
+static void boss_return(App *app)
+{
+    int total = app->game.score;                /* includes the swords and rhythm bonus of the arena */
+    int gained;
+
+    game_destroy(&app->game);
+    app->game = app->saved_game;
+    app->saved_ready = false;
+    app->game.score = total;
+    if (app->boss_won) {
+        app->game.score += BOSS_REWARD;
+        if (app->game.lives < MAX_LIVES)
+            app->game.lives++;
+        gained = app->game.score - app->saved_game.score;
+        snprintf(app->game.message, sizeof app->game.message, "Hero! The Demon King is gone. +%d points!", gained);
+    } else {
+        snprintf(app->game.message, sizeof app->game.message, "You escaped the Demon King's land.");
+    }
+    app->screen = SCREEN_PLAY;
+    app->step_ready = false;
+}
+
+static void boss_end_update(App *app, const Input *in)
+{
+    if (in->enter && app->scene_time > BOSS_END_MIN_SEC)
+        boss_return(app);
+}
+
 /*
  * The snake moves in time with the music. Every beat is cut into `steps`
  * equal slots, and the snake makes one move each time the song enters a new
@@ -285,7 +397,10 @@ static void advance_snake(App *app)
         show_effects(app);
 
         if (g->state != STATE_RUNNING) {
-            finish_game(app);
+            if (g->boss_level)
+                boss_finish(app);
+            else
+                finish_game(app);
             return;
         }
     }
@@ -310,6 +425,11 @@ static void play_update(App *app, const Input *in)
     g->pulse_on = (((int)floorf(app->beat.abs)) & 1) == 0;
 
     advance_snake(app);
+
+    /* the hidden level: reaching BOSS_SCORE points wakes up the Demon King (once per run) */
+    if (app->screen == SCREEN_PLAY && !app->boss_done && !app->game.boss_level
+        && app->game.state == STATE_RUNNING && app->game.score >= BOSS_SCORE)
+        boss_begin(app);
 }
 
 static void over_update(App *app, const Input *in)
@@ -328,12 +448,16 @@ static void over_update(App *app, const Input *in)
 /* ------------------------------------------------------------------------- */
 
 /* Which song belongs to which screen (-1 = silence). */
-static int song_for_screen(Screen screen, int play_song)
+static int song_for_screen(const App *app)
 {
+    Screen screen = app->screen;
+    int play_song = (app->game_ready && app->game.boss_level) ? SONG_BOSS : app->play_song;
+
     switch (screen) {
     case SCREEN_MENU:
     case SCREEN_HELP:
-    case SCREEN_OVER:  return SONG_MENU;
+    case SCREEN_OVER:
+    case SCREEN_BOSS_END: return SONG_MENU;
     case SCREEN_PLAY:
     case SCREEN_PAUSE: return play_song;
     default:           return -1;
@@ -348,7 +472,7 @@ static int song_for_screen(Screen screen, int play_song)
  */
 static void update_music_and_lights(App *app)
 {
-    int want = song_for_screen(app->screen, app->play_song);
+    int want = song_for_screen(app);
     bool restarted = sfx_music_loop(&app->sfx, want);
     const SongDef *def = (want >= 0) ? music_song(want) : NULL;
     float length = (def != NULL) ? music_length_sec(def) : 1.0f;
@@ -379,10 +503,13 @@ static void update_music_and_lights(App *app)
     app->lights.phase = beats - floorf(beats);
     app->lights.pulse = powf(1.0f - app->lights.phase, 2.5f);
 
-    bool in_game = (app->screen == SCREEN_PLAY || app->screen == SCREEN_PAUSE || app->screen == SCREEN_OVER);
+    bool in_game = (app->screen == SCREEN_PLAY || app->screen == SCREEN_PAUSE || app->screen == SCREEN_OVER
+                    || app->screen == SCREEN_BOSS_END);
     float hue = 190.0f;                         /* cyan; every level shifts the color */
     if (in_game && app->game_ready)
         hue += (float)(app->game.level - 1) * 40.0f;
+    if (in_game && app->game_ready && app->game.boss_level)
+        hue = 350.0f;                            /* the Demon King's land is red */
     if (app->screen == SCREEN_PLAY && app->rhythm.fever)
         hue = app->time * 200.0f;                /* Fever: the lights cycle through all colors */
     app->lights.hue = fmodf(hue, 360.0f);
@@ -434,6 +561,13 @@ static void draw_screen(const App *app)
                        won ? (Color){ 120, 255, 170, 255 } : (Color){ 255, 90, 110, 255 }, &app->rhythm);
         break;
     }
+    case SCREEN_BOSS_INTRO:
+        boss_draw_intro(app->scene_time);
+        break;
+    case SCREEN_BOSS_END:
+        render_game(&app->game, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat, app->skin);
+        boss_draw_end(app->scene_time, app->boss_won);
+        break;
     case SCREEN_BYE:
         render_bye(app->time, &app->lights);
         break;
@@ -446,6 +580,8 @@ static void draw_screen(const App *app)
 void app_frame(App *app, const Input *in, float dt)
 {
     app->time += dt;
+    if (app->screen == SCREEN_BOSS_INTRO || app->screen == SCREEN_BOSS_END)
+        app->scene_time += dt;
     fx_update(&app->fx, dt);
 
     if (in->mute)
@@ -476,6 +612,12 @@ void app_frame(App *app, const Input *in, float dt)
         break;
     case SCREEN_OVER:
         over_update(app, in);
+        break;
+    case SCREEN_BOSS_INTRO:
+        boss_intro_update(app, in);
+        break;
+    case SCREEN_BOSS_END:
+        boss_end_update(app, in);
         break;
     case SCREEN_BYE:
         break;

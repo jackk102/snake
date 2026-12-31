@@ -2,7 +2,7 @@
 
 A Snake game in C and Raylib (work in progress).
 
-## Status: stage 7 - extra features
+## Status: stage 8 - hidden Demon King level
 
 - [x] Map: `malloc` grid, random food and obstacles
 - [x] Snake movement, collisions, win / lose, play again
@@ -11,7 +11,7 @@ A Snake game in C and Raylib (work in progress).
 - [x] Generated music and beat-synced stage lights
 - [x] Rhythm: every key press is rated PERFECT / GOOD / BAD
 - [x] Fever, Ghost / Slow-mo boosters, beat obstacles, song and skin choice
-- [ ] Hidden Demon King level: story film, sword hunt, boss fight
+- [x] Hidden Demon King level: story film, sword hunt, boss fight
 - [ ] Browser version (WebAssembly) and final README
 
 ## Build and Run
