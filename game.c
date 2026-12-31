@@ -228,8 +228,53 @@ void game_queue_turn(Game *g, Dir d)
 }
 
 /* ------------------------------------------------------------------------- */
+/* Boosters                                                                  */
+/* ------------------------------------------------------------------------- */
+
+/* [AI] Choose a booster with rand() and apply its effect. */
+static void apply_random_booster(Game *g)
+{
+    Booster b = (Booster)(rand() % 3);
+
+    switch (b) {
+    case BOOST_SPEED:
+        g->speed_ticks_left = SPEED_BOOST_TICKS;
+        g->events |= EV_SPEED;
+        set_message(g, "Speed Booster! Hold on tight!");
+        break;
+    case BOOST_SHRINK:
+        for (int i = 0; i < SHRINK_AMOUNT && g->length > MIN_SNAKE_LENGTH; i++)
+            snake_pop_tail(g);
+        g->events |= EV_SHRINK;
+        set_message(g, "Size Reducer! You got shorter.");
+        break;
+    case BOOST_LIFE:
+        if (g->lives < MAX_LIVES) {
+            g->lives++;
+            set_message(g, "Extra Life! +1 heart.");
+        } else {
+            g->score += SPECIAL_POINTS;   /* already full: convert to points   */
+            set_message(g, "Lives are full: bonus points instead.");
+        }
+        g->events |= EV_LIFE;
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
 /* Levels, collisions, one game step                                         */
 /* ------------------------------------------------------------------------- */
+
+static void level_up_if_needed(Game *g)
+{
+    int new_level = 1 + g->foods_eaten / FOODS_PER_LEVEL;   /* 0-4 foods = level 1 */
+    if (new_level > g->level) {
+        g->level = new_level;
+        spawn_obstacles(g, OBSTACLES_PER_LEVEL);
+        g->events |= EV_LEVEL;
+        set_message(g, "LEVEL UP! Faster, with more obstacles.");
+    }
+}
 
 /* Would moving the head to (x, y) be fatal? The tail cell is safe because the
  * tail moves away in the same step (food never sits on the snake, so the snake
@@ -246,6 +291,33 @@ static bool is_deadly(const Game *g, int x, int y)
         return !(t.x == x && t.y == y);
     }
     return false;
+}
+
+/*
+ * [AI] Called when the next cell is deadly. With a spare life the snake
+ * "bounces": it turns to the left or right if that direction is safe.
+ * Returns true if the snake survived.
+ */
+static bool try_bounce(Game *g)
+{
+    if (g->lives <= 1)
+        return false;
+
+    Point head = snake_head(g);
+    Dir options[2] = { (Dir)((g->dir + 1) % 4), (Dir)((g->dir + 3) % 4) };
+
+    for (int i = 0; i < 2; i++) {
+        Point d = dir_delta(options[i]);
+        if (!is_deadly(g, head.x + d.x, head.y + d.y)) {
+            g->dir = options[i];
+            g->queue_len = 0;             /* old queued turns no longer make sense */
+            g->lives--;
+            g->events |= EV_BOUNCE;
+            set_message(g, "Ouch! You lost a life and bounced away.");
+            return true;
+        }
+    }
+    return false;                         /* boxed in: even a spare life can't help */
 }
 
 /* Advance the game by one move. */
@@ -269,10 +341,12 @@ void game_step(Game *g)
     int ny = head.y + d.y;
 
     if (is_deadly(g, nx, ny)) {
-        g->state = STATE_LOST;
-        g->events |= EV_DIE;
-        set_message(g, "You crashed!");
-        return;
+        if (!try_bounce(g)) {
+            g->state = STATE_LOST;
+            g->events |= EV_DIE;
+            set_message(g, "You crashed!");
+        }
+        return;                           /* no movement on a bounce turn      */
     }
 
     Cell target = g->grid[ny][nx];
@@ -293,7 +367,11 @@ void game_step(Game *g)
         g->foods_eaten++;
         g->score += (target == CELL_SPECIAL ? SPECIAL_POINTS : FOOD_POINTS) * g->level;
         g->events |= (target == CELL_SPECIAL) ? EV_SPECIAL : EV_EAT;
-        set_message(g, target == CELL_SPECIAL ? "Booster food! (boosters come in stage 3)" : "Yum!");
+        if (target == CELL_SPECIAL)
+            apply_random_booster(g);
+        else
+            set_message(g, "Yum!");
+        level_up_if_needed(g);
         if (g->foods_eaten >= WIN_FOODS) {
             g->state = STATE_WON;
             g->events |= EV_WIN;
