@@ -414,11 +414,13 @@ static void draw_head_light(const Game *g, const Layout *l, const Lights *lt)
 }
 
 /* ------------------------------------------------------------------------- */
-/* Beat bar: beats slide in from both sides and meet in the middle            */
+/* Beat bar: stars and planets fly from the right into the hit zone (left)  */
 /* ------------------------------------------------------------------------- */
 
-#define BAR_SPEED 240.0f         /* pixels per second */
-#define BAR_SHOW_SEC 1.7f        /* how far ahead the beats are shown */
+#define BAR_SPEED 240.0f                         /* pixels per second */
+#define BAR_HIT_X 84.0f                          /* the hit zone sits at the bottom left */
+#define BAR_RIGHT_X ((float)SCREEN_W - 30.0f)    /* notes appear at the right edge */
+#define BAR_SHOW_SEC ((BAR_RIGHT_X - BAR_HIT_X) / BAR_SPEED)   /* how far ahead the notes are shown */
 
 static Color judge_color(int judge)
 {
@@ -428,37 +430,87 @@ static Color judge_color(int judge)
     return (Color){ 150, 160, 200, 255 };
 }
 
+/* A small four-point star: a note on an ordinary beat. */
+static void draw_star_note(Vector2 p, float r, float a, float time)
+{
+    float spin = time * 1.5f;
+
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawCircleV(p, r * 2.4f, Fade((Color){ 255, 235, 170, 255 }, 0.12f * a));
+    EndBlendMode();
+    for (int k = 0; k < 2; k++) {
+        float ang = spin + (float)k * 0.7854f;               /* two crossed sparkles */
+        float len = (k == 0) ? r * 1.7f : r * 1.1f;
+        Vector2 d = { cosf(ang) * len, sinf(ang) * len };
+        Vector2 e = { -sinf(ang) * len, cosf(ang) * len };
+
+        DrawLineEx((Vector2){ p.x - d.x, p.y - d.y }, (Vector2){ p.x + d.x, p.y + d.y }, 2.0f, Fade((Color){ 255, 240, 190, 255 }, a));
+        DrawLineEx((Vector2){ p.x - e.x, p.y - e.y }, (Vector2){ p.x + e.x, p.y + e.y }, 2.0f, Fade((Color){ 255, 240, 190, 255 }, a));
+    }
+    DrawCircleV(p, r * 0.45f, Fade(WHITE, a));
+}
+
+/* A ringed planet: a note on the first beat of a bar. */
+static void draw_planet_note(Vector2 p, float r, float a, Color c)
+{
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawCircleV(p, r * 2.0f, Fade(c, 0.12f * a));
+    EndBlendMode();
+    DrawCircleV(p, r, Fade(mix(c, (Color){ 20, 10, 40, 255 }, 0.45f), a));
+    DrawCircleV((Vector2){ p.x - r * 0.25f, p.y - r * 0.25f }, r * 0.72f, Fade(c, a));
+    DrawCircleV((Vector2){ p.x - r * 0.4f, p.y - r * 0.4f }, r * 0.35f, Fade(WHITE, 0.45f * a));
+    DrawEllipseLines((int)p.x, (int)p.y, r * 1.9f, r * 0.5f, Fade((Color){ 255, 235, 200, 255 }, 0.8f * a));
+}
+
 /*
- * The center is the "hit now" spot. The wide band is the GOOD window, the
- * narrow band the PERFECT window (their widths come from rhythm.h), so you can
- * see how much room you have. A beat marker reaches the center exactly on the beat.
+ * The hit zone (bottom left) looks like an orbit: the wide ellipse is the GOOD
+ * window, the narrow one the PERFECT window (their widths come from rhythm.h).
+ * Stars and planets fly in from the right; a note is exactly on the beat when
+ * it is in the middle of the zone.
  */
 static void draw_beat_bar(const Fx *fx, const Rhythm *rh, const Beat *beat, const Lights *lt)
 {
-    float cx = (float)SCREEN_W / 2.0f;
-    float cy = (float)(SCREEN_H - 62);
+    float time = (float)GetTime();
+    float hx = BAR_HIT_X;
+    float cy = (float)(SCREEN_H - 66);
     float good_w = GOOD_WINDOW * BAR_SPEED;
     float perf_w = PERFECT_WINDOW * BAR_SPEED;
     int first = (int)floorf(beat->pos) - 1;
     int count = (int)(BAR_SHOW_SEC / beat->beat_sec) + 3;
 
-    DrawRectangle((int)(cx - BAR_SPEED * BAR_SHOW_SEC), (int)cy - 1, (int)(2.0f * BAR_SPEED * BAR_SHOW_SEC), 2,
-                  Fade((Color){ 150, 160, 220, 255 }, 0.35f));
-    DrawRectangle((int)(cx - good_w), (int)cy - 18, (int)(2.0f * good_w), 36, Fade((Color){ 120, 255, 170, 255 }, 0.13f));
-    DrawRectangle((int)(cx - perf_w), (int)cy - 18, (int)(2.0f * perf_w), 36, Fade((Color){ 255, 225, 100, 255 }, 0.22f + 0.2f * lt->pulse));
+    /* the lane the notes fly along, fading out toward the right */
+    DrawRectangleGradientH((int)hx, (int)cy - 1, (int)(BAR_RIGHT_X - hx), 2,
+                           Fade((Color){ 170, 180, 240, 255 }, 0.40f), Fade((Color){ 170, 180, 240, 255 }, 0.05f));
+
+    /* orbit-shaped hit zone */
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawEllipse((int)hx, (int)cy, good_w, 22.0f, Fade((Color){ 120, 255, 170, 255 }, 0.13f));
+    DrawEllipse((int)hx, (int)cy, perf_w, 22.0f, Fade((Color){ 255, 225, 100, 255 }, 0.22f + 0.2f * lt->pulse));
+    EndBlendMode();
+    DrawEllipseLines((int)hx, (int)cy, good_w, 22.0f, Fade((Color){ 120, 255, 170, 255 }, 0.55f));
+    DrawEllipseLines((int)hx, (int)cy, perf_w, 22.0f, Fade((Color){ 255, 225, 100, 255 }, 0.75f));
+    DrawCircleV((Vector2){ hx + cosf(time * 1.8f) * good_w, cy + sinf(time * 1.8f) * 22.0f }, 2.5f,
+                Fade(WHITE, 0.8f));                                     /* a little satellite */
 
     for (int b = first; b < first + count; b++) {
         float dt = ((float)b - beat->pos) * beat->beat_sec;      /* seconds until this beat */
-        float dx = dt * BAR_SPEED;
-        float r = (b % 4 == 0) ? 10.0f : 7.0f;                   /* first beat of a bar is bigger */
-        float a = 1.0f - fabsf(dt) / BAR_SHOW_SEC;
+        float x = hx + dt * BAR_SPEED;
+        float a = 1.0f;
+        Vector2 p;
 
         if (dt < -0.2f || dt > BAR_SHOW_SEC)
             continue;
+        if (dt > BAR_SHOW_SEC - 0.5f)                            /* fade in at the right edge */
+            a = (BAR_SHOW_SEC - dt) / 0.5f;
+        if (dt < 0.0f)                                           /* fade out after the zone */
+            a = 1.0f + dt / 0.2f;
         if (a < 0.0f)
             a = 0.0f;
-        DrawCircle((int)(cx + dx), (int)cy, r, Fade(WHITE, a));
-        DrawCircle((int)(cx - dx), (int)cy, r, Fade(WHITE, a));
+        p = (Vector2){ x, cy };
+        if (b % 4 == 0)
+            draw_planet_note(p, 11.0f, a, ColorFromHSV(fmodf(30.0f + (float)(b / 4) * 67.0f, 360.0f), 0.6f, 1.0f));
+        else
+            draw_star_note(p, 6.0f, a, time + (float)b);
     }
 
     /* the hit spot: flashes in the color of the last judgement */
@@ -466,10 +518,11 @@ static void draw_beat_bar(const Fx *fx, const Rhythm *rh, const Beat *beat, cons
         Color jc = judge_color(fx->judge);
         float k = (fx->judge_timer > 0.0f) ? fx->judge_timer / 0.5f : 0.0f;
 
-        DrawCircleLines((int)cx, (int)cy, 17.0f, mix((Color){ 255, 255, 255, 255 }, jc, k));
-        DrawCircleLines((int)cx, (int)cy, 18.0f, Fade(WHITE, 0.4f));
-        if (k > 0.0f)
-            DrawCircle((int)cx, (int)cy, 14.0f * k, Fade(jc, 0.7f * k));
+        if (k > 0.0f) {
+            BeginBlendMode(BLEND_ADDITIVE);
+            DrawCircleV((Vector2){ hx, cy }, 16.0f + 14.0f * (1.0f - k), Fade(jc, 0.6f * k));
+            EndBlendMode();
+        }
     }
 
     if (fx->judge_timer > 0.0f && fx->judge != JUDGE_NONE) {
@@ -478,13 +531,13 @@ static void draw_beat_bar(const Fx *fx, const Rhythm *rh, const Beat *beat, cons
 
         if (k > 1.0f)
             k = 1.0f;
-        draw_centered(word, (int)cx, (int)(cy - 52.0f - 8.0f * (1.0f - k)), 26, Fade(judge_color(fx->judge), k));
+        draw_centered(word, (int)hx, (int)(cy - 56.0f - 8.0f * (1.0f - k)), 26, Fade(judge_color(fx->judge), k));
     }
     if (rh->combo >= 2) {
         char text[32];
 
         snprintf(text, sizeof text, "%d COMBO", rh->combo);
-        draw_centered(text, (int)cx + 230, (int)cy - 52, 20, (Color){ 255, 225, 140, 255 });
+        draw_centered(text, (int)hx + 150, (int)cy - 52, 20, (Color){ 255, 225, 140, 255 });
     }
 }
 
@@ -576,7 +629,7 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
         char song[64];
 
         snprintf(song, sizeof song, "%s  %d BPM", beat->song, beat->bpm);
-        DrawText(song, 24, SCREEN_H - 74, 16, (Color){ 170, 180, 220, 255 });
+        DrawText(song, SCREEN_W - 24 - MeasureText(song, 16), SCREEN_H - 48, 16, (Color){ 170, 180, 220, 255 });
     }
 
     /* message on the left, key help on the right, so they never overlap */
