@@ -14,6 +14,7 @@
 #include "game.h"
 #include "render.h"
 #include "sound.h"
+#include "rhythm.h"
 
 /* One frame's worth of player input. */
 typedef struct {
@@ -23,6 +24,7 @@ typedef struct {
     bool pause;                   /* P                                        */
     bool mute;                    /* M                                        */
     bool quit;                    /* Q                                        */
+    bool offset_dec, offset_inc;  /* [ and ]: beat offset (fixes audio delay) */
     bool tab;                     /* Tab: switch menu box                     */
     bool backspace;
     int  digit;                   /* 0-9 typed this frame, or -1              */
@@ -39,7 +41,6 @@ typedef struct {
     int field;                    /* which box is active (0 or 1)             */
     char error[64];
 
-    float acc_ms;                 /* time collected towards the next move     */
     float time;                   /* seconds since start, for animations      */
     int high_score;
     bool new_record;              /* did the last game beat the high score?   */
@@ -51,6 +52,16 @@ typedef struct {
     int song;                     /* song that should be playing, or -1        */
     float music_origin;           /* value of `time` when that song (re)started */
     Lights lights;                /* stage lights that follow the music's beat  */
+
+    /* rhythm: every key press is judged against the beat of the song */
+    Rhythm rhythm;
+    int play_song;                /* song chosen for the current game          */
+    int beat_offset_ms;           /* compensates for audio delay               */
+    int loop_wraps;               /* how many times the song restarted         */
+    int last_slot;                /* which "step slot" of the beat we were in  */
+    int last_steps;               /* steps per beat in the previous frame      */
+    bool step_ready;              /* false: re-sync the slots before stepping  */
+    Beat beat;                    /* song position, for drawing the beat bar   */
 } App;
 
 /* Call after InitWindow() and InitAudioDevice(). Returns false on failure. */

@@ -32,6 +32,8 @@ static Input read_input(void)
     in.mute  = IsKeyPressed(KEY_M);
     in.quit  = IsKeyPressed(KEY_Q);
     in.tab   = IsKeyPressed(KEY_TAB);
+    in.offset_dec = IsKeyPressed(KEY_LEFT_BRACKET);
+    in.offset_inc = IsKeyPressed(KEY_RIGHT_BRACKET);
     in.backspace = IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE);
 
     int ch;

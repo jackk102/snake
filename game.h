@@ -111,6 +111,9 @@ typedef struct {
 /* Allocate the map for the given size. Returns false if malloc fails. */
 bool game_create(Game *g, int width, int height);
 
+/* Add bonus points (for key presses in time with the music). Ignored when the game is over. */
+void game_add_bonus(Game *g, int points);
+
 /* Free everything game_create() allocated. Safe to call twice. */
 void game_destroy(Game *g);
 

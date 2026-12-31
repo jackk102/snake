@@ -16,6 +16,9 @@
 
 #define HIGHSCORE_FILE "snake_highscore.txt"
 #define MAX_STEPS_PER_FRAME 3       /* never run more moves than this in one frame */
+#define MAX_STEPS_PER_BEAT  8       /* the snake never moves more often than this per beat */
+#define OFFSET_STEP_MS      10
+#define OFFSET_MAX_MS       300
 
 /* ------------------------------------------------------------------------- */
 /* High score storage                                                        */
@@ -87,7 +90,10 @@ static void start_game(App *app, int width, int height)
     app->game.high_score = app->high_score;
     game_reset(&app->game);
     fx_reset(&app->fx);
-    app->acc_ms = 0.0f;
+    rhythm_reset(&app->rhythm);
+    app->fx.judge = JUDGE_NONE;
+    app->play_song = PLAY_SONG_FIRST + rand() % PLAY_SONG_COUNT;     /* a random song for every game */
+    app->step_ready = false;
     app->new_record = false;
     app->error[0] = '\0';
     app->screen = SCREEN_PLAY;
@@ -198,28 +204,53 @@ static void show_effects(App *app)
     }
 }
 
-static void play_update(App *app, const Input *in, float dt)
+/* How many moves the snake makes per beat: its normal move delay, rounded to a whole number. */
+static int steps_per_beat(const App *app)
+{
+    int tick = game_tick_ms(&app->game);
+    int steps = (int)(app->beat.beat_sec * 1000.0f / (float)tick + 0.5f);
+
+    if (steps < 1) steps = 1;
+    if (steps > MAX_STEPS_PER_BEAT) steps = MAX_STEPS_PER_BEAT;
+    return steps;
+}
+
+/* Judge one direction-key press against the beat, then show and score the result. */
+static void judge_press(App *app)
+{
+    Judge j = rhythm_judge(&app->rhythm, app->beat.pos, app->beat.beat_sec);
+
+    game_add_bonus(&app->game, rhythm_bonus(&app->rhythm, j));
+    app->fx.judge = j;
+    app->fx.judge_timer = 0.5f;
+    if (j == JUDGE_PERFECT) {
+        sfx_play_hit(&app->sfx, true);
+        fx_burst_at(&app->fx, (float)SCREEN_W / 2.0f, (float)(SCREEN_H - 62), (Color){ 255, 225, 100, 255 }, 16);
+    } else if (j == JUDGE_GOOD) {
+        sfx_play_hit(&app->sfx, false);
+        fx_burst_at(&app->fx, (float)SCREEN_W / 2.0f, (float)(SCREEN_H - 62), (Color){ 120, 255, 170, 255 }, 8);
+    }
+}
+
+/*
+ * The snake moves in time with the music. Every beat is cut into `steps`
+ * equal slots, and the snake makes one move each time the song enters a new
+ * slot. So a key pressed exactly on the beat turns the snake exactly on the beat.
+ */
+static void advance_snake(App *app)
 {
     Game *g = &app->game;
+    int steps = steps_per_beat(app);
+    int slot = (int)floorf(app->beat.abs * (float)steps);
 
-    if (in->up)    game_queue_turn(g, DIR_UP);
-    if (in->left)  game_queue_turn(g, DIR_LEFT);
-    if (in->down)  game_queue_turn(g, DIR_DOWN);
-    if (in->right) game_queue_turn(g, DIR_RIGHT);
-
-    if (in->pause || in->back) {
-        app->screen = SCREEN_PAUSE;
+    if (!app->step_ready || steps != app->last_steps || slot < app->last_slot) {
+        app->step_ready = true;             /* (re)synchronize without moving */
+        app->last_steps = steps;
+        app->last_slot = slot;
         return;
     }
-
-    /* Collect time and make as many moves as are due (a few at most). */
-    app->acc_ms += dt * 1000.0f;
-    for (int steps = 0; steps < MAX_STEPS_PER_FRAME; steps++) {
-        int tick = game_tick_ms(g);
-        if (app->acc_ms < (float)tick)
-            break;
-        app->acc_ms -= (float)tick;
-
+    for (int n = 0; n < MAX_STEPS_PER_FRAME && app->last_slot < slot; n++) {
+        app->last_slot++;
         game_step(g);
         sfx_play_events(&app->sfx, g->events);
         show_effects(app);
@@ -229,8 +260,23 @@ static void play_update(App *app, const Input *in, float dt)
             return;
         }
     }
-    if (app->acc_ms > 1000.0f)          /* tab was in the background: don't catch up */
-        app->acc_ms = 0.0f;
+    app->last_slot = slot;                  /* never try to catch up on a long delay */
+}
+
+static void play_update(App *app, const Input *in)
+{
+    Game *g = &app->game;
+
+    if (in->pause || in->back) {
+        app->screen = SCREEN_PAUSE;
+        return;
+    }
+    if (in->up)    { judge_press(app); game_queue_turn(g, DIR_UP); }
+    if (in->left)  { judge_press(app); game_queue_turn(g, DIR_LEFT); }
+    if (in->down)  { judge_press(app); game_queue_turn(g, DIR_DOWN); }
+    if (in->right) { judge_press(app); game_queue_turn(g, DIR_RIGHT); }
+
+    advance_snake(app);
 }
 
 static void over_update(App *app, const Input *in)
@@ -249,39 +295,52 @@ static void over_update(App *app, const Input *in)
 /* ------------------------------------------------------------------------- */
 
 /* Which song belongs to which screen (-1 = silence). */
-static int song_for_screen(Screen screen)
+static int song_for_screen(Screen screen, int play_song)
 {
     switch (screen) {
     case SCREEN_MENU:
     case SCREEN_OVER:  return SONG_MENU;
     case SCREEN_PLAY:
-    case SCREEN_PAUSE: return SONG_PLAY;
+    case SCREEN_PAUSE: return play_song;
     default:           return -1;
     }
 }
 
 /*
  * Keep the right song playing and work out where we are inside the beat.
- * The beat clock is "virtual": it is the time since the song started, so the
- * lights keep flashing even when the sound is muted or no audio device exists.
+ * The beat clock is "virtual": it is the time since the song started (minus the
+ * player's offset), so the beat, the lights and the judging keep working even
+ * when the sound is muted or no audio device exists.
  */
 static void update_music_and_lights(App *app)
 {
-    int want = song_for_screen(app->screen);
+    int want = song_for_screen(app->screen, app->play_song);
     bool restarted = sfx_music_loop(&app->sfx, want);
     const SongDef *def = (want >= 0) ? music_song(want) : NULL;
+    float length = (def != NULL) ? music_length_sec(def) : 1.0f;
 
     if (want != app->song) {                    /* a new song begins now */
         app->song = want;
         app->music_origin = app->time;
-    } else if (restarted) {                     /* the song looped: re-sync */
+        app->loop_wraps = 0;
+        app->step_ready = false;
+    } else if (restarted) {                     /* the song looped (or sound was switched on): re-sync */
         app->music_origin = app->time;
-    } else if (def != NULL && app->time - app->music_origin >= music_length_sec(def)) {
-        app->music_origin += music_length_sec(def);     /* silent loop (muted) */
+        app->loop_wraps++;
+    } else if (def != NULL && app->time - app->music_origin >= length) {
+        app->music_origin += length;            /* silent loop (muted) */
+        app->loop_wraps++;
     }
 
     float bpm = (def != NULL) ? (float)def->bpm : 100.0f;
-    float beats = (app->time - app->music_origin) * bpm / 60.0f;
+    float loop_beats = (def != NULL) ? (float)def->bars * 4.0f : 0.0f;
+    float beats = (app->time - app->music_origin - (float)app->beat_offset_ms / 1000.0f) * bpm / 60.0f;
+
+    app->beat.pos = beats;
+    app->beat.abs = beats + (float)app->loop_wraps * loop_beats;
+    app->beat.bpm = (int)bpm;
+    app->beat.beat_sec = 60.0f / bpm;
+    app->beat.song = (def != NULL) ? def->name : "";
 
     app->lights.phase = beats - floorf(beats);
     app->lights.pulse = powf(1.0f - app->lights.phase, 2.5f);
@@ -317,24 +376,24 @@ static void draw_screen(const App *app)
     switch (app->screen) {
     case SCREEN_MENU:
         render_menu(app->text[0], app->text[1], app->field, app->error, app->high_score,
-                    app->sfx.ready, app->sfx.muted, app->time, &app->lights);
+                    app->sfx.ready, app->sfx.muted, app->beat_offset_ms, app->time, &app->lights);
         break;
     case SCREEN_PLAY:
-        render_game(&app->game, &app->fx, app->time, &app->lights);
+        render_game(&app->game, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat);
         break;
     case SCREEN_PAUSE:
-        render_game(&app->game, &app->fx, app->time, &app->lights);
-        render_overlay("PAUSED", "Take a breath.", "P: resume     Q: back to menu", (Color){ 0, 220, 255, 255 });
+        render_game(&app->game, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat);
+        render_overlay("PAUSED", "Take a breath.", "P: resume     Q: back to menu", (Color){ 0, 220, 255, 255 }, NULL);
         break;
     case SCREEN_OVER: {
         const Game *g = &app->game;
         bool won = (g->state == STATE_WON);
-        render_game(g, &app->fx, app->time, &app->lights);
+        render_game(g, &app->fx, app->time, &app->lights, &app->rhythm, &app->beat);
         snprintf(line1, sizeof line1, "Score %d   Level %d   Length %d%s", g->score, g->level, g->length,
                  app->new_record ? "   NEW HIGH SCORE!" : "");
         render_overlay(won ? "YOU WIN!" : "GAME OVER", line1,
                        "ENTER: new game     Q: quit",
-                       won ? (Color){ 120, 255, 170, 255 } : (Color){ 255, 90, 110, 255 });
+                       won ? (Color){ 120, 255, 170, 255 } : (Color){ 255, 90, 110, 255 }, &app->rhythm);
         break;
     }
     case SCREEN_BYE:
@@ -350,17 +409,27 @@ void app_frame(App *app, const Input *in, float dt)
 
     if (in->mute)
         sfx_toggle_mute(&app->sfx);
+    if (in->offset_dec && app->beat_offset_ms > -OFFSET_MAX_MS)
+        app->beat_offset_ms -= OFFSET_STEP_MS;
+    if (in->offset_inc && app->beat_offset_ms < OFFSET_MAX_MS)
+        app->beat_offset_ms += OFFSET_STEP_MS;
+
+    update_music_and_lights(app);           /* the beat must be known before the screen reacts to keys */
+
+    Screen screen_before = app->screen;
 
     switch (app->screen) {
     case SCREEN_MENU:
         menu_update(app, in);
         break;
     case SCREEN_PLAY:
-        play_update(app, in, dt);
+        play_update(app, in);
         break;
     case SCREEN_PAUSE:
-        if (in->pause || in->back || in->enter)
+        if (in->pause || in->back || in->enter) {
             app->screen = SCREEN_PLAY;
+            app->step_ready = false;        /* the song went on while paused: re-sync the snake */
+        }
         else if (in->quit)
             app->screen = SCREEN_MENU;
         break;
@@ -370,7 +439,8 @@ void app_frame(App *app, const Input *in, float dt)
     case SCREEN_BYE:
         break;
     }
-    update_music_and_lights(app);
+    if (app->screen != screen_before)           /* e.g. a new game just started: switch song now */
+        update_music_and_lights(app);
 
     BeginDrawing();
     draw_screen(app);
