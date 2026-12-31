@@ -6,11 +6,8 @@ A neon Snake game in C and Raylib that runs in your browser, with random booster
 
 | Student ID | Contribution (parts worked on) |
 | --- | --- |
-| B11901001 | Map system; collision detection; game loop and input |
-| B11901002 | Booster system; Extra Life bounce mechanic; README |
-| B11901003 | Advanced Part (level system, particles, sound); itch.io upload; videos |
+| F74154037 | Solo project: game design, testing and tuning, GitHub history, itch.io upload and videos. The code was written with AI assistance (Claude), see the AI use section below. |
 
-<!-- Replace the IDs and contributions above with your real team before submitting. Delete rows if you work in a smaller team. -->
 
 ## Links
 
@@ -26,7 +23,7 @@ Neon Snake is a classic Snake game with a glowing arcade look. You type the size
 
 - **Language:** C (C11)
 - **Compiler / tools:** `gcc` or `clang`, `make`, [Raylib 5.5](https://www.raylib.com/), and [Emscripten](https://emscripten.org/) for the browser version
-- **Platform tested on:** macOS <!-- write your real macOS version and browser here, e.g. "macOS 15, Chrome 130", after you test it yourself -->; the game logic and drawing were also tested on Linux
+- **Platform tested on:** native build with `make run` and the web build in the browser, both on macOS 26.4, Safari 26.4. The game logic and drawing were also tested on Linux
 
 You need `git`, `make`, and a C compiler. On macOS, install them with the Xcode command line tools (`xcode-select --install`).
 
