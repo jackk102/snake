@@ -18,9 +18,9 @@
 #define MAX_WIDTH           40    /* keeps cells a readable size on screen    */
 #define MAX_HEIGHT          25
 
-#define BASE_TICK_MS        170   /* delay between moves at level 1 (ms)      */
-#define TICK_STEP_PER_LEVEL 15    /* each level makes the game this much faster */
-#define MIN_TICK_MS         60    /* the game never gets faster than this     */
+#define BASE_TICK_MS        360   /* delay between moves at level 1 (ms)      */
+#define TICK_STEP_PER_LEVEL 20    /* each level makes the game this much faster */
+#define MIN_TICK_MS         160   /* the game never gets faster than this     */
 
 #define SPEED_BOOST_TICKS   40    /* how long a Speed Booster lasts (moves)   */
 #define SPEED_BOOST_DIVISOR 2     /* tick delay is divided by this while boosted */
@@ -110,9 +110,6 @@ typedef struct {
 
 /* Allocate the map for the given size. Returns false if malloc fails. */
 bool game_create(Game *g, int width, int height);
-
-/* Add bonus points (for key presses in time with the music). Ignored when the game is over. */
-void game_add_bonus(Game *g, int points);
 
 /* Free everything game_create() allocated. Safe to call twice. */
 void game_destroy(Game *g);

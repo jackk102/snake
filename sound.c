@@ -128,11 +128,11 @@ void sfx_play_events(Sfx *s, unsigned events)
     else if (events & EV_EAT)     PlaySound(s->eat);
 }
 
-void sfx_play_hit(Sfx *s, bool perfect)
+void sfx_play_drum(Sfx *s, int note_type)
 {
     if (!s->ready || s->muted)
         return;
-    PlaySound(perfect ? s->hit_don : s->hit_ka);
+    PlaySound(note_type == NOTE_DON ? s->hit_don : s->hit_ka);
 }
 
 /* ------------------------------------------------------------------------- */

@@ -7,7 +7,6 @@
 
 #include "game.h"
 #include "raylib.h"
-#include "rhythm.h"
 
 #define SCREEN_W 960
 #define SCREEN_H 640
@@ -27,8 +26,6 @@ typedef struct {
 typedef struct {
     Particle particles[MAX_PARTICLES];
     float shake;         /* screen shake strength, fades to 0     */
-    int   judge;         /* last Judge, shown as a popup          */
-    float judge_timer;   /* seconds the popup stays visible       */
     unsigned rng;        /* tiny private random generator         */
 } Fx;
 
@@ -50,32 +47,19 @@ typedef struct {
     float hue;
 } Lights;
 
-/* Where we are in the music: used to draw the beat bar. */
-typedef struct {
-    float pos;           /* song position in beats since the song (re)started */
-    float abs;           /* the same, but counting every earlier loop of the song */
-    float beat_sec;      /* length of one beat in seconds         */
-    int bpm;
-    const char *song;    /* song name                             */
-} Beat;
-
 Layout layout_compute(const Game *g);
 
 void fx_reset(Fx *fx);
 void fx_update(Fx *fx, float dt);
 void fx_burst(Fx *fx, const Layout *l, Point cell, Color color, int count);
-void fx_burst_at(Fx *fx, float x, float y, Color color, int count);   /* same, at a pixel position */
 
 /* Whole-screen drawing helpers. Call between BeginDrawing() and EndDrawing(). */
 void render_background(float time, const Lights *lights);
-void render_game(const Game *g, const Fx *fx, float time, const Lights *lights,
-                 const Rhythm *rhythm, const Beat *beat);
+void render_game(const Game *g, const Fx *fx, float time, const Lights *lights);
 void render_menu(const char *width_text, const char *height_text, int field,
                  const char *error, int high_score, bool muted_known, bool muted,
-                 int offset_ms, float time, const Lights *lights);
-/* rhythm may be NULL; if given, the panel also shows the PERFECT / GOOD / BAD percentages. */
-void render_overlay(const char *title, const char *line1, const char *line2, Color accent,
-                    const Rhythm *rhythm);
+                 float time, const Lights *lights);
+void render_overlay(const char *title, const char *line1, const char *line2, Color accent);
 void render_bye(float time, const Lights *lights);
 
 #endif /* RENDER_H */

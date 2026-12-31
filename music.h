@@ -3,7 +3,8 @@
  *
  * A song is just a few numbers (tempo, key, chord progression, style).
  * music_render() turns it into audio samples (melody + bass + arpeggio + drums),
- * and the game uses the song's tempo as its beat.
+ * and music_chart() turns the SAME data into a Taiko note chart. Because both
+ * come from one source, the notes always match the music.
  *
  * This module does not use Raylib, so it can be tested without a window.
  */
@@ -14,15 +15,12 @@
 
 typedef enum {
     SONG_MENU,                      /* quiet theme for the title screen          */
-    SONG_DRIVE,                     /* the four songs a game can be played to:   */
-    SONG_FESTIVAL,                  /* the snake moves and you press keys in     */
-    SONG_MARKET,                    /* time with their beat                      */
-    SONG_TURBO,
+    SONG_PLAY,                      /* background music while playing Snake      */
+    SONG_TAIKO_EASY,                /* the three rhythm-mode songs               */
+    SONG_TAIKO_NORMAL,
+    SONG_TAIKO_HARD,
     SONG_COUNT
 } SongId;
-
-#define PLAY_SONG_FIRST SONG_DRIVE  /* the play songs are SONG_DRIVE .. SONG_TURBO */
-#define PLAY_SONG_COUNT 4
 
 typedef struct {
     const char *name;
@@ -32,8 +30,19 @@ typedef struct {
     int progression;                /* which chord progression (0..2)            */
     int lead_style;                 /* 0 = calm melody, 1 = busy melody          */
     int drum_style;                 /* 1 = soft, 2 = normal, 3 = driving         */
+    int difficulty;                 /* Taiko chart: 0 easy, 1 normal, 2 hard     */
     float lead_volume;
 } SongDef;
+
+/* Notes of a rhythm chart. */
+#define NOTE_DON 0                  /* red note: hit the center of the drum      */
+#define NOTE_KA  1                  /* blue note: hit the rim of the drum        */
+
+typedef struct {
+    float time;                     /* seconds from the start of the song        */
+    unsigned char type;             /* NOTE_DON or NOTE_KA                       */
+    unsigned char judged;           /* set by the Taiko logic once it is hit/missed */
+} ChartNote;
 
 const SongDef *music_song(int id);
 
@@ -48,5 +57,11 @@ float music_beat_sec(const SongDef *song);
  * them) and stores the number of samples in *frames. Returns NULL on failure.
  */
 short *music_render(const SongDef *song, int *frames);
+
+/*
+ * Build the rhythm chart of a song. Returns a malloc'ed array (the caller
+ * frees it) sorted by time and stores the number of notes in *count.
+ */
+ChartNote *music_chart(const SongDef *song, int *count);
 
 #endif /* MUSIC_H */

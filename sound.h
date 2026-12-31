@@ -17,7 +17,7 @@ typedef struct {
     bool ready;                     /* false if no audio device exists: all calls do nothing */
     bool muted;
     Sound eat, special, speed, shrink, life, bounce, level, die, win;
-    Sound hit_don, hit_ka;          /* sounds for on-beat key presses             */
+    Sound hit_don, hit_ka;          /* drum sounds for the rhythm mode            */
 
     Sound songs[SONG_COUNT];        /* songs are rendered the first time they are needed */
     bool song_loaded[SONG_COUNT];
@@ -30,8 +30,8 @@ void sfx_init(Sfx *s);
 /* Play the most important sound for the EV_* flags returned by game_step(). */
 void sfx_play_events(Sfx *s, unsigned events);
 
-/* Little drum sound when a key press is on the beat (deeper = PERFECT, higher = GOOD). */
-void sfx_play_hit(Sfx *s, bool perfect);
+/* Drum sounds for the rhythm mode. */
+void sfx_play_drum(Sfx *s, int note_type);
 
 /*
  * Keep `song` looping (call every frame). Pass -1 for silence.

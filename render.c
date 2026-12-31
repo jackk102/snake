@@ -11,7 +11,7 @@
 #include <string.h>
 
 #define HUD_H    72      /* height of the status bar at the top      */
-#define BOTTOM_H 86      /* space for the beat bar and the message line at the bottom */
+#define BOTTOM_H 34      /* space for the message line at the bottom */
 #define MAX_CELL 44      /* never draw cells bigger than this        */
 
 /* ------------------------------------------------------------------------- */
@@ -79,8 +79,6 @@ void fx_reset(Fx *fx)
 {
     memset(fx->particles, 0, sizeof fx->particles);
     fx->shake = 0.0f;
-    fx->judge = JUDGE_NONE;
-    fx->judge_timer = 0.0f;
     if (fx->rng == 0)
         fx->rng = 12345u;
 }
@@ -99,8 +97,6 @@ void fx_update(Fx *fx, float dt)
     fx->shake -= dt * 1.6f;
     if (fx->shake < 0.0f)
         fx->shake = 0.0f;
-    fx->judge_timer -= dt;
-    if (fx->judge_timer < 0.0f) fx->judge_timer = 0.0f;
 }
 
 void fx_burst(Fx *fx, const Layout *l, Point cell, Color color, int count)
@@ -108,11 +104,6 @@ void fx_burst(Fx *fx, const Layout *l, Point cell, Color color, int count)
     float cx = (float)l->ox + ((float)cell.x + 0.5f) * (float)l->cell;
     float cy = (float)l->oy + ((float)cell.y + 0.5f) * (float)l->cell;
 
-    fx_burst_at(fx, cx, cy, color, count);
-}
-
-void fx_burst_at(Fx *fx, float cx, float cy, Color color, int count)
-{
     for (int n = 0; n < count; n++) {
         for (int i = 0; i < MAX_PARTICLES; i++) {
             Particle *p = &fx->particles[i];
@@ -413,81 +404,6 @@ static void draw_head_light(const Game *g, const Layout *l, const Lights *lt)
     EndBlendMode();
 }
 
-/* ------------------------------------------------------------------------- */
-/* Beat bar: beats slide in from both sides and meet in the middle            */
-/* ------------------------------------------------------------------------- */
-
-#define BAR_SPEED 240.0f         /* pixels per second */
-#define BAR_SHOW_SEC 1.7f        /* how far ahead the beats are shown */
-
-static Color judge_color(int judge)
-{
-    if (judge == JUDGE_PERFECT) return (Color){ 255, 225, 100, 255 };
-    if (judge == JUDGE_GOOD)    return (Color){ 120, 255, 170, 255 };
-    if (judge == JUDGE_BAD)     return (Color){ 255, 100, 110, 255 };
-    return (Color){ 150, 160, 200, 255 };
-}
-
-/*
- * The center is the "hit now" spot. The wide band is the GOOD window, the
- * narrow band the PERFECT window (their widths come from rhythm.h), so you can
- * see how much room you have. A beat marker reaches the center exactly on the beat.
- */
-static void draw_beat_bar(const Fx *fx, const Rhythm *rh, const Beat *beat, const Lights *lt)
-{
-    float cx = (float)SCREEN_W / 2.0f;
-    float cy = (float)(SCREEN_H - 62);
-    float good_w = GOOD_WINDOW * BAR_SPEED;
-    float perf_w = PERFECT_WINDOW * BAR_SPEED;
-    int first = (int)floorf(beat->pos) - 1;
-    int count = (int)(BAR_SHOW_SEC / beat->beat_sec) + 3;
-
-    DrawRectangle((int)(cx - BAR_SPEED * BAR_SHOW_SEC), (int)cy - 1, (int)(2.0f * BAR_SPEED * BAR_SHOW_SEC), 2,
-                  Fade((Color){ 150, 160, 220, 255 }, 0.35f));
-    DrawRectangle((int)(cx - good_w), (int)cy - 18, (int)(2.0f * good_w), 36, Fade((Color){ 120, 255, 170, 255 }, 0.13f));
-    DrawRectangle((int)(cx - perf_w), (int)cy - 18, (int)(2.0f * perf_w), 36, Fade((Color){ 255, 225, 100, 255 }, 0.22f + 0.2f * lt->pulse));
-
-    for (int b = first; b < first + count; b++) {
-        float dt = ((float)b - beat->pos) * beat->beat_sec;      /* seconds until this beat */
-        float dx = dt * BAR_SPEED;
-        float r = (b % 4 == 0) ? 10.0f : 7.0f;                   /* first beat of a bar is bigger */
-        float a = 1.0f - fabsf(dt) / BAR_SHOW_SEC;
-
-        if (dt < -0.2f || dt > BAR_SHOW_SEC)
-            continue;
-        if (a < 0.0f)
-            a = 0.0f;
-        DrawCircle((int)(cx + dx), (int)cy, r, Fade(WHITE, a));
-        DrawCircle((int)(cx - dx), (int)cy, r, Fade(WHITE, a));
-    }
-
-    /* the hit spot: flashes in the color of the last judgement */
-    {
-        Color jc = judge_color(fx->judge);
-        float k = (fx->judge_timer > 0.0f) ? fx->judge_timer / 0.5f : 0.0f;
-
-        DrawCircleLines((int)cx, (int)cy, 17.0f, mix((Color){ 255, 255, 255, 255 }, jc, k));
-        DrawCircleLines((int)cx, (int)cy, 18.0f, Fade(WHITE, 0.4f));
-        if (k > 0.0f)
-            DrawCircle((int)cx, (int)cy, 14.0f * k, Fade(jc, 0.7f * k));
-    }
-
-    if (fx->judge_timer > 0.0f && fx->judge != JUDGE_NONE) {
-        const char *word = (fx->judge == JUDGE_PERFECT) ? "PERFECT!" : (fx->judge == JUDGE_GOOD) ? "GOOD" : "BAD";
-        float k = fx->judge_timer / 0.5f;
-
-        if (k > 1.0f)
-            k = 1.0f;
-        draw_centered(word, (int)cx, (int)(cy - 52.0f - 8.0f * (1.0f - k)), 26, Fade(judge_color(fx->judge), k));
-    }
-    if (rh->combo >= 2) {
-        char text[32];
-
-        snprintf(text, sizeof text, "%d COMBO", rh->combo);
-        draw_centered(text, (int)cx + 230, (int)cy - 52, 20, (Color){ 255, 225, 140, 255 });
-    }
-}
-
 /*
  * Faint space pattern INSIDE the map: drifting stars, a few constellations and
  * a big orbit ring. Alpha is very low so it never competes with the snake.
@@ -520,8 +436,7 @@ static void draw_floor_space(const Game *g, const Layout *l, float time, const L
     EndScissorMode();
 }
 
-void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
-                 const Rhythm *rh, const Beat *beat)
+void render_game(const Game *g, const Fx *fx, float time, const Lights *lt)
 {
     Layout l = layout_compute(g);
     char hint[96];
@@ -571,19 +486,12 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     draw_head_light(g, &l, lt);
     draw_particles(fx);
     draw_hud(g, time);
-    draw_beat_bar(fx, rh, beat, lt);
-    {
-        char song[64];
-
-        snprintf(song, sizeof song, "%s  %d BPM", beat->song, beat->bpm);
-        DrawText(song, 24, SCREEN_H - 74, 16, (Color){ 170, 180, 220, 255 });
-    }
 
     /* message on the left, key help on the right, so they never overlap */
     snprintf(hint, sizeof hint, "%s", g->message);
     DrawText(hint, 24, SCREEN_H - 26, 20, (Color){ 220, 230, 255, 255 });
     {
-        const char *help = "Press the arrows ON THE BEAT   P: pause   M: sound";
+        const char *help = "WASD / Arrows: move   P: pause   M: sound";
         DrawText(help, SCREEN_W - MeasureText(help, 14) - 24, SCREEN_H - 24, 14, (Color){ 120, 130, 170, 255 });
     }
 }
@@ -607,7 +515,7 @@ static void draw_input_box(int x, int y, const char *label, const char *value, b
 
 void render_menu(const char *width_text, const char *height_text, int field,
                  const char *error, int high_score, bool muted_known, bool muted,
-                 int offset_ms, float time, const Lights *lt)
+                 float time, const Lights *lt)
 {
     char text[64];
 
@@ -639,52 +547,24 @@ void render_menu(const char *width_text, const char *height_text, int field,
     DrawRectangleRounded((Rectangle){ 238, 497, 24, 24 }, 0.25f, 4, (Color){ 120, 126, 156, 255 });
     DrawText("Obstacle: avoid it", 276, 498, 20, (Color){ 220, 225, 250, 255 });
 
-    draw_centered("Move in time with the music! Every key press is rated PERFECT / GOOD / BAD.", SCREEN_W / 2, 530, 18,
-                  mix((Color){ 255, 120, 120, 255 }, (Color){ 255, 230, 160, 255 }, lt->pulse));
-
     snprintf(text, sizeof text, "High score: %d", high_score);
-    draw_centered(text, SCREEN_W / 2, 564, 24, (Color){ 255, 215, 90, 255 });
+    draw_centered(text, SCREEN_W / 2, 560, 24, (Color){ 255, 215, 90, 255 });
     snprintf(text, sizeof text, "Every %d foods = next level.  Eat %d foods to win.", FOODS_PER_LEVEL, WIN_FOODS);
     draw_centered(text, SCREEN_W / 2, 596, 16, (Color){ 140, 150, 190, 255 });
     if (muted_known)
         DrawText(muted ? "Sound: OFF (M)" : "Sound: ON (M)", SCREEN_W - 150, 16, 16, (Color){ 140, 150, 190, 255 });
-    snprintf(text, sizeof text, "Beat offset: %+d ms  ( [ and ] if the beat feels early or late )", offset_ms);
-    DrawText(text, 24, 16, 14, (Color){ 120, 130, 170, 255 });
 }
 
-void render_overlay(const char *title, const char *line1, const char *line2, Color accent,
-                    const Rhythm *rh)
+void render_overlay(const char *title, const char *line1, const char *line2, Color accent)
 {
-    float h = (rh != NULL) ? 330.0f : 240.0f;
-    Rectangle panel = { (float)(SCREEN_W / 2 - 350), (float)SCREEN_H / 2.0f - h / 2.0f, 700.0f, h };
-    float top = panel.y;
+    Rectangle panel = { (float)(SCREEN_W / 2 - 350), (float)(SCREEN_H / 2 - 120), 700.0f, 240.0f };
 
     DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 0, 0, 10, 150 });
     DrawRectangleRounded(panel, 0.08f, 8, (Color){ 10, 12, 34, 240 });
     DrawRectangleLinesEx(panel, 3.0f, accent);
-    draw_centered(title, SCREEN_W / 2, (int)top + 28, 60, accent);
-    draw_centered(line1, SCREEN_W / 2, (int)top + 120, 24, (Color){ 225, 230, 255, 255 });
-
-    if (rh != NULL) {
-        static const char *const names[3] = { "PERFECT", "GOOD", "BAD" };
-        static const int kinds[3] = { JUDGE_PERFECT, JUDGE_GOOD, JUDGE_BAD };
-        const int counts[3] = { rh->perfect, rh->good, rh->bad };
-        int pct[3];
-        char text[48];
-
-        rhythm_percents(rh, pct);
-        for (int i = 0; i < 3; i++) {
-            int cx = SCREEN_W / 2 - 220 + i * 220;
-
-            snprintf(text, sizeof text, "%d%%", pct[i]);
-            draw_centered(text, cx, (int)top + 164, 44, judge_color(kinds[i]));
-            snprintf(text, sizeof text, "%s  (%d)", names[i], counts[i]);
-            draw_centered(text, cx, (int)top + 214, 18, (Color){ 190, 200, 240, 255 });
-        }
-        snprintf(text, sizeof text, "Best combo %d   Key presses %d", rh->max_combo, rhythm_total(rh));
-        draw_centered(text, SCREEN_W / 2, (int)top + 246, 18, (Color){ 150, 160, 205, 255 });
-    }
-    draw_centered(line2, SCREEN_W / 2, (int)(top + h) - 44, 20, (Color){ 150, 160, 205, 255 });
+    draw_centered(title, SCREEN_W / 2, SCREEN_H / 2 - 92, 60, accent);
+    draw_centered(line1, SCREEN_W / 2, SCREEN_H / 2 - 4, 24, (Color){ 225, 230, 255, 255 });
+    draw_centered(line2, SCREEN_W / 2, SCREEN_H / 2 + 52, 20, (Color){ 150, 160, 205, 255 });
 }
 
 void render_bye(float time, const Lights *lt)
