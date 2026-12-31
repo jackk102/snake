@@ -16,13 +16,52 @@
         color: #cde; background: rgba(20, 24, 48, 0.75); border: 1px solid #567; border-radius: 6px;
         cursor: pointer; opacity: 0.6; }
   #fs:hover { opacity: 1; }
+  #start { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+           background: rgba(5, 5, 20, 0.92); color: #7df; font: 700 28px monospace; letter-spacing: 3px;
+           cursor: pointer; text-align: center; }
+  #start small { display: block; margin-top: 14px; font-size: 14px; color: #8899bb; letter-spacing: 1px; }
 </style>
 </head>
 <body>
 <div id="wrap"><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
+<div id="start">CLICK TO PLAY<small>(click once to turn the sound on)</small></div>
 <button id="fs" type="button">Fullscreen (F)</button>
 <script>
+  /* Browsers keep audio locked until the player clicks or touches the page.
+     Raylib plays sound through the Web Audio API, so we remember every AudioContext
+     that gets created and resume it on the first click, touch or key press. */
+  (function () {
+    var contexts = [];
+    var Orig = window.AudioContext || window.webkitAudioContext;
+    if (Orig) {
+      var Patched = function () {
+        var ctx = new (Function.prototype.bind.apply(Orig, [null].concat([].slice.call(arguments))))();
+        contexts.push(ctx);
+        return ctx;
+      };
+      Patched.prototype = Orig.prototype;
+      window.AudioContext = Patched;
+      window.webkitAudioContext = Patched;
+    }
+    window.__unlockAudio = unlock;
+    function unlock() {
+      for (var i = 0; i < contexts.length; i++)
+        if (contexts[i].state !== 'running') contexts[i].resume();
+    }
+    ['pointerdown', 'mousedown', 'click', 'touchend', 'keydown'].forEach(function (name) {
+      window.addEventListener(name, unlock, true);
+    });
+    setInterval(unlock, 1000);        /* keeps trying while the page is in use */
+  })();
+</script>
+<script>
   var Module = { canvas: document.getElementById('canvas') };
+
+  document.getElementById('start').addEventListener('click', function () {
+    if (window.__unlockAudio) window.__unlockAudio();
+    this.style.display = 'none';
+    document.getElementById('canvas').focus();
+  });
 
   function toggleFullscreen() {
     var el = document.documentElement;

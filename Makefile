@@ -32,7 +32,7 @@ run: snake
 web: $(SRC) $(HEADERS) shell.html
 	mkdir -p web
 	emcc $(SRC) -o web/index.html -Os -Wall -I$(RAYLIB_WEB) $(RAYLIB_WEB)/libraylib.a \
-	    -DPLATFORM_WEB -s USE_GLFW=3 -s EXPORTED_RUNTIME_METHODS=ccall \
+	    -DPLATFORM_WEB -s USE_GLFW=3 -s EXPORTED_RUNTIME_METHODS=ccall,HEAPF32,HEAP32,HEAPU32,HEAP16,HEAPU8 \
 	    -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=67108864 -s STACK_SIZE=1048576 \
 	    --shell-file shell.html
 
