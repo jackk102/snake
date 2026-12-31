@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- Page around the game for the browser build. AI DISCLOSURE: written with the help of Claude (Anthropic).
+     The canvas is scaled to fit the window (the game itself stays 960x640), and the F key
+     or the button in the corner switches full screen on and off. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Neon Snake</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #wrap { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; outline: none;
+           width: min(100vw, calc(100vh * 1.5)); height: min(100vh, calc(100vw / 1.5)); }
+  #fs { position: fixed; right: 10px; bottom: 10px; padding: 6px 12px; font: 14px sans-serif;
+        color: #cde; background: rgba(20, 24, 48, 0.75); border: 1px solid #567; border-radius: 6px;
+        cursor: pointer; opacity: 0.6; }
+  #fs:hover { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
+<button id="fs" type="button">Fullscreen (F)</button>
+<script>
+  var Module = { canvas: document.getElementById('canvas') };
+
+  function toggleFullscreen() {
+    var el = document.documentElement;
+    var on = document.fullscreenElement || document.webkitFullscreenElement;
+    if (on) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else {
+      (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+    }
+  }
+  document.getElementById('fs').addEventListener('click', function (e) { e.target.blur(); toggleFullscreen(); });
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+  });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

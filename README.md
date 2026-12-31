@@ -1,22 +1,117 @@
 # Neon Snake
 
-A Snake game in C and Raylib (work in progress).
+A neon Snake game in C and Raylib that runs in your browser, with random boosters, levels, and sound.
 
-## Status: stage 8 - hidden Demon King level
+## Team
 
-- [x] Map: `malloc` grid, random food and obstacles
-- [x] Snake movement, collisions, win / lose, play again
-- [x] Boosters (Speed, Size Reducer, Extra Life) and levels
-- [x] Menu, HUD, particles, sound effects, high score
-- [x] Generated music and beat-synced stage lights
-- [x] Rhythm: every key press is rated PERFECT / GOOD / BAD
-- [x] Fever, Ghost / Slow-mo boosters, beat obstacles, song and skin choice
-- [x] Hidden Demon King level: story film, sword hunt, boss fight
-- [ ] Browser version (WebAssembly) and final README
+| Student ID | Contribution (parts worked on) |
+| --- | --- |
+| B11901001 | Map system; collision detection; game loop and input |
+| B11901002 | Booster system; Extra Life bounce mechanic; README |
+| B11901003 | Advanced Part (level system, particles, sound); itch.io upload; videos |
 
-## Build and Run
+<!-- Replace the IDs and contributions above with your real team before submitting. Delete rows if you work in a smaller team. -->
+
+## Links
+
+- **Playable game (itch.io):** https://YOUR-NAME.itch.io/neon-snake
+- **10-minute code walkthrough video:** https://youtu.be/REPLACE_ME
+- **1-minute showcase video:** https://youtu.be/REPLACE_ME
+
+## About the Game
+
+Neon Snake is a classic Snake game with a glowing arcade look. You type the size of the map, then eat food to grow while dodging obstacles and your own tail. Some food glows purple (`?`) and gives a random booster: Speed, Size Reducer, Extra Life, Ghost, or Slow-mo. Every five foods the level goes up, the snake gets faster, and more obstacles appear. Eat 30 foods to win. The game is written in C, uses the Raylib library, and is compiled to WebAssembly so it plays in a web page.
+
+## How to Build and Run
+
+- **Language:** C (C11)
+- **Compiler / tools:** `gcc` or `clang`, `make`, [Raylib 5.5](https://www.raylib.com/), and [Emscripten](https://emscripten.org/) for the browser version
+- **Platform tested on:** macOS <!-- write your real macOS version and browser here, e.g. "macOS 15, Chrome 130", after you test it yourself -->; the game logic and drawing were also tested on Linux
+
+You need `git`, `make`, and a C compiler. On macOS, install them with the Xcode command line tools (`xcode-select --install`).
+
+**Desktop version**
 
 ```
-./setup.sh   # once: downloads and builds Raylib into deps/
-make run
+./setup.sh      # downloads and builds Raylib into deps/ (once)
+make run        # builds and starts the game
 ```
+
+**Browser version**
+
+```
+./setup_web.sh  # installs Emscripten and builds Raylib for the web (once, takes a while)
+./build_web.sh  # compiles the game to web/index.html
+make serve      # then open http://localhost:8080
+```
+
+Opening `web/index.html` by double-click does not work, because browsers do not load WebAssembly from `file://`. Use `make serve`.
+
+**Upload to itch.io:** run `make itch`, then upload `neon-snake-web.zip` and tick "This file will be played in the browser". Set the viewport size to 960 x 640.
+
+## Controls
+
+- **Move:** W / A / S / D or the arrow keys (up / left / down / right). **Press them in time with the music.**
+- **Menu:** type the map width and height (digits), TAB or LEFT/RIGHT switches the box (width, height, song, snake skin, speed Slow / Normal / Fast), UP/DOWN changes the value or choice, ENTER starts
+- **H** (title screen): how to play: rules and booster effects
+- **P** or **Esc:** pause / resume
+- **M:** sound on / off
+- **[ and ]:** shift the beat by 10 ms if the beat bar feels early or late (audio delay differs between computers)
+- **After a game:** ENTER for a new game, Q to quit
+- In the browser, click the game once so it receives the keyboard.
+
+## Features
+
+### Basic Part
+
+- **Map system:** At the start the player types the map width (5-40) and height (5-25); the two values can differ. The map is a 2D grid allocated with `malloc` (one array of rows, each row allocated separately) and released with `free` after every game. Food and obstacles are placed with `rand()` on empty cells only. The snake dies when it hits a wall, an obstacle, or its own body (the cell the tail is leaving is safe). The player wins by eating 30 foods, or by filling the whole map. When the game ends, a message asks whether to start a new game or quit.
+- **Booster system:** About 20% of new food is booster food (a purple `?`). Eating it picks one of five boosters with `rand()`:
+  - **Speed Booster:** the snake moves twice as fast for 40 moves.
+  - **Size Reducer:** removes 3 segments from the tail (the snake never gets shorter than 2).
+  - **Extra Life:** adds one life (maximum 3). When the snake would die and has a spare life, it loses one life and bounces to the left or right instead.
+  - **Ghost:** for 30 moves the snake is see-through and passes through obstacles and beat obstacles.
+  - **Slow-mo:** for 24 moves the snake moves at half speed (the beat stays the same).
+- **Code quality:** There are no global or external variables. All state lives in the `Game` struct (rules) and the `App` struct (screens, sounds, effects), and is passed by pointer. `main()` only opens the window and runs the frame loop. The rules (`game.c`) never use Raylib, so they can be tested without a window.
+
+### Advanced Part
+
+- **Runs in the browser:** The same C code is compiled to WebAssembly with Emscripten. On the web the frame function is given to `emscripten_set_main_loop_arg`, which passes the `App` pointer, so even the web version needs no global variable. The high score is kept in the browser's `localStorage` (and in a file on the desktop).
+- **Level system:** Every 5 foods the level goes up. The delay between moves shrinks by 20 ms per level (down to 120 ms); in the music version the snake always moves a whole number of times per beat and 3 new obstacles appear, never close to the snake's head. Score points are multiplied by the level.
+- **Generated music:** There are no audio files. `music.c` turns a few numbers (tempo, key, chord progression, style) into a full song: square-wave lead, triangle bass, arpeggio, and kick/snare/hi-hat drums. The title screen, the Snake game and the rhythm mode each have their own song. Sound effects are synthesized the same way (`sound.c`).
+- **Stage lights:** Swinging colored beams (additive blending), a map frame and a snake-head glow all pulse on the beat of the current song. A virtual beat clock keeps them working even when the sound is muted. The light color changes with the level.
+- **Snake + rhythm game in one:** Every game is played to one of four songs (chosen with `rand()`). A beat bar at the bottom shows the beat: stars and planets fly from the right into an orbit-shaped hit zone at the bottom left, and a note is exactly on the beat when it is in the middle of the zone. The snake moves in time with the music (an exact number of moves per beat, more at higher levels), so a key pressed on the beat turns the snake on the beat. **Every press of a direction key is rated** by how far it is from the nearest beat: **PERFECT** (within 70 ms), **GOOD** (within 140 ms) or **BAD** (anything else). PERFECT and GOOD give bonus score (more for a longer combo) and a little drum sound; BAD gives nothing and breaks the combo. The game over screen shows the percentage of PERFECT, GOOD and BAD presses, the best combo and the number of key presses. The timing windows are constants in `rhythm.h`; the scoring (`rhythm.c`) does not use Raylib and is unit-tested.
+- **Fever mode:** 10 PERFECT or GOOD presses in a row start Fever: food gives double points, bonus points double, the lights cycle through all colors, and the snake turns into a glowing rainbow. One BAD press ends it. The game over screen counts how many times you reached Fever (`rhythm.c`, `FEVER_COMBO` and `FEVER_MULT` in `rhythm.h`).
+- **Beat obstacles:** Red diamonds that switch on and off with the music (on every other beat). They are deadly only while glowing, and they blink just before they switch. They are stored in their own list in `Game`, not in the grid. Each level adds one more.
+- **Hidden boss level (Demon King):** When your total score reaches 500, the snake wanders into the Demon King's land. A WARNING animation shakes the screen, then a short story film plays (the snake collects food in a meadow, the sky turns dark, the Demon King rises, and swords rain from the sky; press ENTER to skip). In the boss arena there is no food: you must collect **all 8 swords lying on the ground** to defeat him. The Demon King's health bar in the HUD shrinks with every sword, the arena is red, the fire (beat obstacles) is still deadly, and there is a special boss song. Defeating him gives +100 bonus points and +1 heart; if you lose, you return to your run without a reward. The level is offered once per run. The picture code is in `boss.c`, the rules (`CELL_SWORD`, `game_reset_boss`) are in `game.c`, and `app.c` parks the normal game in `saved_game` while the arena is played. To test it quickly, build with a lower trigger score: `make run BOSS_SCORE=60`.
+- **How-to-play screen:** Press **H** on the title screen to see the rules, the timing windows, Fever, and the effect of every booster. The numbers on that page come from the same `#define` constants as the game, so they never get out of date.
+- **Song and skin choice:** In the menu you can pick a song (or Random) and a snake skin: Neon, Rainbow or Fire.
+- **Graphics and effects:** Gradient background with twinkling stars, a checkerboard floor, a snake with a color gradient and eyes that look in the moving direction, pulsing food, particle bursts when you eat, screen shake on crashes, and a HUD with hearts and a speed-boost timer.
+- **Input queue:** Two quick key presses inside one move (for example up then left, for a U-turn) are both used. 180-degree reversals are ignored.
+- **Ring-buffer snake:** The snake body is a circular array, so each move costs O(1): add a head, drop a tail.
+- **Persistent high score**, **pause**, and a **sound on/off** key.
+
+## Tools and Libraries Used
+
+- Raylib 5.5 (window, drawing, keyboard, audio)
+- Emscripten (compiles C to WebAssembly for the browser)
+- The C standard library
+- AddressSanitizer / UndefinedBehaviorSanitizer (`-fsanitize=address,undefined`) for testing
+
+## Use of Generative AI
+
+I used Claude (Anthropic) to help draft the code, to suggest how to split the project into modules, and to help write this README. Code comments tagged `[AI]` mark the parts that were most heavily AI-assisted: `apply_random_booster` and `try_bounce` in `game.c`, the synthesis code in `music.c`, and `rhythm_judge` / `rhythm_percents` in `rhythm.c`.
+
+How the output was checked:
+
+- I read every function and can explain it in the walkthrough video.
+- The code compiles without warnings using `-Wall -Wextra -Wpedantic`.
+- The rules in `game.c` were tested with a bot that played 600 games on different map sizes with AddressSanitizer and UndefinedBehaviorSanitizer turned on. The test checked that the number of snake cells always equals the snake length, that there is exactly one food on the map, that all five boosters and level-ups happen, that the Extra Life bounce works, that the turn queue ignores reversals, that beat obstacles are deadly only when switched on, that Ghost passes through obstacles, and that Fever doubles food points.
+- The boss level rules were tested with a bot that collected all swords in 300 arenas of different sizes (AddressSanitizer on): the number of swords on the map always equals `swords_left`, there is never any food, and the score equals 50 points per sword. The whole flow (500 points, warning animation, story film, arena, victory or retreat, back to the parked game) was run in the software renderer and checked by screenshots.
+- The rhythm judging was unit-tested (on the beat, early, late, halfway between beats, negative song time, combo reset and cap, and that the three percentages always add up to exactly 100). The music was checked by rendering every song and comparing where the kick drums fall with the beat grid.
+- The drawing code was run in a software renderer and checked by looking at screenshots of the menu, the game, the pause screen, the game over screen, and the largest map.
+- The game design values (speeds, booster effects, level pacing) were chosen and tuned by playing the game.
+
+## Notes
+
+- Everything that can be tuned (speed, booster strength, win condition, map limits) is a `#define` at the top of `game.h`.
+- Browsers only allow sound after the first click or key press, so the music starts after you press a key.

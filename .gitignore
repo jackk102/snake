@@ -1,4 +1,6 @@
 snake
 deps/
+web/
+*.zip
 snake_highscore.txt
 .DS_Store
