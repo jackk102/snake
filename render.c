@@ -291,7 +291,10 @@ static void draw_hud(const Game *g, float time)
     snprintf(text, sizeof text, "%d", g->score);
     hud_stat(24, "SCORE", text, (Color){ 120, 255, 170, 255 });
     if (g->boss_level) {                    /* boss level: the Demon King's health instead of HIGH / LEVEL */
-        if (g->boss_kind == 2)
+        if (g->boss_kind == 3) {
+            DrawText("DEMON FATHER", 170, 10, 14, (Color){ 255, 150, 220, 255 });
+            DrawText("CATCH HIM!", 170, 30, 24, Fade((Color){ 255, 220, 120, 255 }, 0.7f + 0.3f * sinf(time * 6.0f)));
+        } else if (g->boss_kind == 2)
             boss_draw_hp_bar(170, 10, 250, "DEMON ENGINEER", g->letters_left, g->letters_total, time);
         else
             boss_draw_hp_bar(170, 10, 250, "DEMON KING", g->swords_left, g->swords_total, time);
@@ -304,7 +307,10 @@ static void draw_hud(const Game *g, float time)
     snprintf(text, sizeof text, "%d", g->length);
     hud_stat(442, "LENGTH", text, (Color){ 230, 230, 255, 255 });
     if (g->boss_level) {
-        if (g->boss_kind == 2) {
+        if (g->boss_kind == 3) {
+            snprintf(text, sizeof text, "%d", g->holes);
+            hud_stat(580, "HOLES", text, (Color){ 210, 130, 255, 255 });
+        } else if (g->boss_kind == 2) {
             snprintf(text, sizeof text, "%d/%d", g->letters_total - g->letters_left, g->letters_total);
             hud_stat(580, "LETTERS", text, (Color){ 120, 255, 200, 255 });
         } else {
@@ -424,6 +430,14 @@ static void draw_cell_contents(const Game *g, const Layout *l, int x, int y, flo
         }
         break;
     }
+    case CELL_HOLE: {                       /* a vanished cell: a black void with a glowing purple edge */
+        float pulse = 0.5f + 0.5f * sinf(time * 3.0f + (float)(x + y));
+
+        DrawRectangle((int)px, (int)py, (int)cell, (int)cell, (Color){ 2, 0, 8, 255 });
+        DrawRectangleLinesEx((Rectangle){ px + 1.0f, py + 1.0f, cell - 2.0f, cell - 2.0f }, 2.0f, Fade((Color){ 200, 70, 255, 255 }, 0.35f + 0.3f * pulse));
+        DrawRectangle((int)(px + cell * 0.25f), (int)(py + cell * 0.25f), (int)(cell * 0.5f), (int)(cell * 0.5f), Fade((Color){ 120, 30, 170, 255 }, 0.25f * pulse));
+        break;
+    }
     case CELL_LETTER: {
         int idx = game_letter_at(g, x, y);
 
@@ -458,6 +472,46 @@ static Color segment_color(int skin, bool fever, int i, int length, float time)
     if (skin == SKIN_FIRE)
         return mix((Color){ 255, 235, 120, 255 }, (Color){ 190, 25, 20, 255 }, t);
     return mix((Color){ 110, 255, 160, 255 }, (Color){ 0, 130, 120, 255 }, t);
+}
+
+/* The Demon Father snake of the final level: purple scales, a gold stripe, red eyes and a crown. */
+static void draw_foe(const Game *g, const Layout *l, float time)
+{
+    float cell = (float)l->cell;
+
+    if (g->boss_kind != 3 || g->foe_len <= 0)
+        return;
+    for (int i = g->foe_len - 1; i >= 0; i--) {
+        float k = (float)i / (float)g->foe_len;
+        float size = cell * (0.9f - 0.25f * k * k);
+        float cx = (float)(l->ox + g->foe[i].x * l->cell) + cell / 2.0f;
+        float cy = (float)(l->oy + g->foe[i].y * l->cell) + cell / 2.0f;
+        Color body = (Color){ (unsigned char)(200 - 110 * k), (unsigned char)(80 - 50 * k), (unsigned char)(250 - 110 * k), 255 };
+        Rectangle r = { cx - size / 2.0f, cy - size / 2.0f, size, size };
+
+        if (i == 0) {
+            BeginBlendMode(BLEND_ADDITIVE);
+            DrawCircleV((Vector2){ cx, cy }, cell * (1.0f + 0.1f * sinf(time * 6.0f)), Fade((Color){ 230, 60, 255, 255 }, 0.16f));
+            EndBlendMode();
+        }
+        DrawRectangleRounded((Rectangle){ r.x - 1, r.y - 1, r.width + 2, r.height + 2 }, 0.5f, 6, (Color){ 30, 4, 50, 255 });
+        DrawRectangleRounded(r, 0.5f, 6, body);
+        DrawRectangle((int)(cx - size * 0.08f), (int)(cy - size * 0.38f), (int)(size * 0.16f), (int)(size * 0.76f), Fade((Color){ 255, 205, 80, 255 }, 0.85f));   /* gold stripe */
+        if (i > 0)
+            DrawCircle((int)(cx + size * 0.22f), (int)(cy + size * 0.1f), size * 0.07f, Fade((Color){ 30, 4, 50, 255 }, 0.6f));
+        if (i == 0) {
+            float fx = DIR_VEC[g->foe_dir][0], fy = DIR_VEC[g->foe_dir][1];
+
+            for (int side = -1; side <= 1; side += 2) {                   /* glowing red eyes */
+                float ex = cx + fx * cell * 0.12f + (-fy) * (float)side * cell * 0.2f;
+                float ey = cy + fy * cell * 0.12f + fx * (float)side * cell * 0.2f;
+
+                DrawCircle((int)ex, (int)ey, cell * 0.12f, (Color){ 255, 70, 70, 255 });
+                DrawCircle((int)(ex + fx * cell * 0.03f), (int)(ey + fy * cell * 0.03f), cell * 0.05f, (Color){ 40, 0, 10, 255 });
+            }
+            boss_draw_crown(cx, cy, cell, (int)g->foe_dir, time);
+        }
+    }
 }
 
 static void draw_snake(const Game *g, const Layout *l, int skin, bool fever, float time)
@@ -740,7 +794,7 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
 
     render_background(time, lt);
     if (g->boss_level)                      /* the Demon King's land turns dark red, the Engineer's server room dark teal */
-        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade((g->boss_kind == 2) ? (Color){ 0, 40, 50, 255 } : (Color){ 70, 0, 12, 255 }, 0.45f));
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade((g->boss_kind == 3) ? (Color){ 40, 0, 60, 255 } : (g->boss_kind == 2) ? (Color){ 0, 40, 50, 255 } : (Color){ 70, 0, 12, 255 }, 0.45f));
 
     if (fx->shake > 0.0f) {                 /* screen shake moves only the map */
         l.ox += (int)(sinf(time * 90.0f) * fx->shake * 9.0f);
@@ -760,7 +814,9 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     for (int y = 0; y < g->height; y++) {   /* checkerboard floor */
         for (int x = 0; x < g->width; x++) {
             Color c = ((x + y) % 2 == 0) ? (Color){ 18, 22, 52, 255 } : (Color){ 23, 28, 62, 255 };
-            if (g->boss_level && g->boss_kind == 2)
+            if (g->boss_level && g->boss_kind == 3)
+                c = ((x + y) % 2 == 0) ? (Color){ 30, 12, 46, 255 } : (Color){ 38, 16, 56, 255 };
+            else if (g->boss_level && g->boss_kind == 2)
                 c = ((x + y) % 2 == 0) ? (Color){ 8, 30, 42, 255 } : (Color){ 10, 38, 52, 255 };
             else if (g->boss_level)
                 c = ((x + y) % 2 == 0) ? (Color){ 38, 12, 28, 255 } : (Color){ 46, 15, 34, 255 };
@@ -788,6 +844,7 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
             draw_cell_contents(g, &l, x, y, time);
 
     draw_pulses(g, &l, time, beat);
+    draw_foe(g, &l, time);
     if (fever)
         draw_fever_trail(g, &l, skin, time);
     draw_snake(g, &l, skin, fever, time);
@@ -795,7 +852,9 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     draw_particles(fx);
     draw_hud(g, time);
     if (g->boss_level) {                    /* no beat bar here: show how many swords are left instead */
-        if (g->boss_kind == 2)
+        if (g->boss_kind == 3)
+            boss_draw_final_hint(g, time);
+        else if (g->boss_kind == 2)
             boss_draw_word_progress(g, time);
         else
             boss_draw_sword_progress(g->swords_left, g->swords_total, time);
@@ -816,7 +875,8 @@ void render_game(const Game *g, const Fx *fx, float time, const Lights *lt,
     snprintf(hint, sizeof hint, "%s", g->message);
     DrawText(hint, 24, SCREEN_H - 26, 20, (Color){ 220, 230, 255, 255 });
     {
-        const char *help = g->boss_level ? ((g->boss_kind == 2) ? "Collect ALL the letters!   P: pause   M: sound"
+        const char *help = g->boss_level ? ((g->boss_kind == 3) ? "Walls and holes are deadly!   P: pause   M: sound"
+                                         : (g->boss_kind == 2) ? "Collect ALL the letters!   P: pause   M: sound"
                                                                 : "Collect ALL the swords!   P: pause   M: sound")
                                          : "Press the arrows ON THE BEAT   P: pause   M: sound";
         DrawText(help, SCREEN_W - MeasureText(help, 14) - 24, SCREEN_H - 24, 14, (Color){ 120, 130, 170, 255 });

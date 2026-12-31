@@ -577,10 +577,258 @@ void boss_draw_letter(float cx, float cy, float size, char ch, float alpha, floa
     DrawText(buf, (int)(cx - (float)MeasureText(buf, fs) / 2.0f), (int)(cy - (float)fs / 2.0f), fs, Fade((Color){ 190, 255, 215, 255 }, alpha));
 }
 
+void boss_draw_crown(float cx, float cy, float size, int dir, float time)
+{
+    Color gold = (Color){ 255, 205, 70, 255 };
+    float fx = (dir == DIR_LEFT) ? -1.0f : (dir == DIR_RIGHT) ? 1.0f : 0.0f;
+    float fy = (dir == DIR_UP) ? -1.0f : (dir == DIR_DOWN) ? 1.0f : 0.0f;
+    float px = cx - fx * size * 0.12f, py = cy - size * 0.38f - fy * size * 0.12f;      /* crown sits on top of the head */
+    float w = size * 0.5f;
+
+    quad((Vector2){ px - w, py + size * 0.1f }, (Vector2){ px + w, py + size * 0.1f }, (Vector2){ px + w, py - size * 0.06f }, (Vector2){ px - w, py - size * 0.06f }, gold);
+    for (int i = 0; i < 3; i++)
+        tri((Vector2){ px - w + (float)i * w * 0.66f, py - size * 0.06f }, (Vector2){ px - w + (float)i * w * 0.66f + w * 0.66f, py - size * 0.06f },
+            (Vector2){ px - w + (float)i * w * 0.66f + w * 0.33f, py - size * 0.3f }, gold);
+    DrawCircleV((Vector2){ px, py + size * 0.02f }, size * 0.05f, (Color){ 240, 40, 70, 255 });
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawCircleV((Vector2){ px, py }, size * (0.45f + 0.05f * sinf(time * 5.0f)), Fade((Color){ 255, 200, 60, 255 }, 0.12f));
+    EndBlendMode();
+}
+
+void boss_draw_final_hint(const Game *g, float time)
+{
+    char text[64];
+    float pulse = 0.65f + 0.35f * sinf(time * 5.0f);
+
+    DrawRectangle(24, SCREEN_H - 70, 22, 22, (Color){ 2, 0, 8, 255 });
+    DrawRectangleLines(24, SCREEN_H - 70, 22, 22, Fade((Color){ 220, 80, 255, 255 }, 0.9f));
+    DrawText("= void: falling in means defeat", 56, SCREEN_H - 68, 16, (Color){ 200, 170, 230, 255 });
+    snprintf(text, sizeof text, "CATCH THE DEMON FATHER!  (%d cells vanished)", g->holes);
+    DrawText(text, 330, SCREEN_H - 68, 18, Fade((Color){ 255, 150, 220, 255 }, pulse));
+}
+
 void boss_draw_word_progress(const Game *g, float time)
 {
     for (int i = 0; i < BOSS2_LETTERS; i++)
         boss_draw_letter(40.0f + (float)i * 44.0f, (float)SCREEN_H - 56.0f, 36.0f, BOSS2_WORD[i], g->letter_got[i] ? 0.22f : 1.0f, time);
+}
+
+
+/* ------------------------------------------------------------------------- */
+/* The Demon Father (the real boss) and his world                            */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The Demon Father: bigger than his sons, a purple demon with four horns, a gold crown,
+ * a long white beard, black and gold armour, a flaming cape and a trident.
+ *   anger 0..1, flash 0..1 white flash, dissolve 0..1 turns him to smoke from the top
+ */
+static void draw_demon_father(float cx, float cy, float s, float time, float alpha,
+                              float anger, float flash, float dissolve)
+{
+    Color skin = mixc((Color){ 84, 24, 110, 255 }, (Color){ 130, 24, 100, 255 }, anger);
+    Color skin_dark = mixc(skin, (Color){ 14, 0, 20, 255 }, 0.5f);
+    Color armor = (Color){ 24, 14, 34, 255 };
+    Color gold = (Color){ 255, 200, 60, 255 };
+    Color gold_dark = (Color){ 170, 120, 30, 255 };
+    float cut_y = cy - 3.0f * s + dissolve * 6.2f * s;
+    float sway = sinf(time * 1.5f) * s * 0.04f;
+
+    if (alpha <= 0.0f || dissolve >= 1.0f)
+        return;
+
+    BeginBlendMode(BLEND_ADDITIVE);                                   /* purple-red aura */
+    for (int k = 0; k < 6; k++)
+        DrawCircleV((Vector2){ cx, cy + s * 0.7f }, s * (3.2f - 0.4f * (float)k), Fade((Color){ 200, 40, 200, 255 }, 0.03f * alpha));
+    EndBlendMode();
+    if (dissolve > 0.0f)
+        BeginScissorMode((int)(cx - 5.0f * s), (int)cut_y, (int)(10.0f * s), (int)(6.2f * s * (1.0f - dissolve)) + 1);
+
+    /* huge cape with flame edges */
+    quad((Vector2){ cx - 2.9f * s, cy + 3.2f * s }, (Vector2){ cx + 2.9f * s, cy + 3.2f * s },
+         (Vector2){ cx + 1.9f * s, cy + 0.2f * s }, (Vector2){ cx - 1.9f * s, cy + 0.2f * s }, Fade((Color){ 20, 4, 30, 255 }, alpha));
+    quad((Vector2){ cx - 2.3f * s, cy + 3.2f * s }, (Vector2){ cx + 2.3f * s, cy + 3.2f * s },
+         (Vector2){ cx + 1.4f * s, cy + 0.4f * s }, (Vector2){ cx - 1.4f * s, cy + 0.4f * s }, Fade((Color){ 120, 10, 40, 255 }, alpha));
+    for (int i = 0; i < 9; i++) {                                     /* flames along the bottom of the cape */
+        float fx = cx - 2.9f * s + (float)i * 0.725f * s;
+        float fl = 0.6f + 0.4f * sinf(time * 9.0f + (float)i * 1.7f);
+
+        tri((Vector2){ fx, cy + 3.2f * s }, (Vector2){ fx + 0.7f * s, cy + 3.2f * s }, (Vector2){ fx + 0.35f * s, cy + (3.2f - 0.9f * fl) * s },
+            Fade((Color){ 255, 120, 40, 255 }, 0.85f * alpha));
+    }
+    for (int side = -1; side <= 1; side += 2) {                       /* high spiked collar */
+        float f = (float)side;
+
+        tri((Vector2){ cx + f * 1.6f * s, cy + 0.9f * s }, (Vector2){ cx + f * 0.8f * s, cy + 0.1f * s },
+            (Vector2){ cx + f * 2.2f * s, cy - 1.5f * s }, Fade((Color){ 40, 10, 50, 255 }, alpha));
+    }
+    /* body armour: chest, belt, gem */
+    quad((Vector2){ cx - 1.25f * s, cy + 0.8f * s }, (Vector2){ cx + 1.25f * s, cy + 0.8f * s },
+         (Vector2){ cx + 1.0f * s, cy + 3.0f * s }, (Vector2){ cx - 1.0f * s, cy + 3.0f * s }, Fade(armor, alpha));
+    DrawLineEx((Vector2){ cx - 1.2f * s, cy + 0.85f * s }, (Vector2){ cx - 0.98f * s, cy + 3.0f * s }, 4.0f, Fade(gold, alpha));
+    DrawLineEx((Vector2){ cx + 1.2f * s, cy + 0.85f * s }, (Vector2){ cx + 0.98f * s, cy + 3.0f * s }, 4.0f, Fade(gold, alpha));
+    quad((Vector2){ cx - 1.0f * s, cy + 2.35f * s }, (Vector2){ cx + 1.0f * s, cy + 2.35f * s },
+         (Vector2){ cx + 0.98f * s, cy + 2.6f * s }, (Vector2){ cx - 0.98f * s, cy + 2.6f * s }, Fade(gold_dark, alpha));
+    DrawCircleV((Vector2){ cx, cy + 1.55f * s }, s * 0.3f, Fade(gold, alpha));
+    DrawCircleV((Vector2){ cx, cy + 1.55f * s }, s * 0.2f, Fade((Color){ 240, 30, 70, 255 }, alpha));
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawCircleV((Vector2){ cx, cy + 1.55f * s }, s * (0.45f + 0.08f * sinf(time * 4.0f)), Fade((Color){ 255, 60, 80, 255 }, 0.28f * alpha));
+    EndBlendMode();
+    /* shoulder armour with big spikes, arms, fists */
+    for (int side = -1; side <= 1; side += 2) {
+        float f = (float)side;
+        Vector2 sh = { cx + f * 1.55f * s, cy + 1.1f * s };
+        Vector2 hand = { cx + f * 1.95f * s, cy + 2.3f * s };
+
+        DrawLineEx(sh, hand, s * 0.5f, Fade(armor, alpha));
+        DrawCircleV(hand, s * 0.28f, Fade(skin, alpha));
+        DrawCircleV(sh, s * 0.78f, Fade(gold_dark, alpha));
+        DrawCircleV(sh, s * 0.64f, Fade(armor, alpha));
+        DrawCircleV(sh, s * 0.26f, Fade(gold, alpha));
+        for (int k = 0; k < 3; k++) {
+            float a = -1.9f + (float)k * 0.55f + ((side > 0) ? 0.5f : -0.5f);
+
+            tri((Vector2){ sh.x + cosf(a - 0.2f) * s * 0.6f, sh.y + sinf(a - 0.2f) * s * 0.6f }, (Vector2){ sh.x + cosf(a + 0.2f) * s * 0.6f, sh.y + sinf(a + 0.2f) * s * 0.6f },
+                (Vector2){ sh.x + cosf(a) * s * 1.35f, sh.y + sinf(a) * s * 1.35f }, Fade((Color){ 210, 200, 180, 255 }, alpha));
+        }
+    }
+    /* trident in his right hand */
+    {
+        Vector2 base = { cx + 2.45f * s, cy + 3.3f * s }, top = { cx + 2.45f * s, cy - 1.2f * s };
+
+        DrawLineEx(base, top, s * 0.14f, Fade((Color){ 60, 40, 40, 255 }, alpha));
+        DrawLineEx((Vector2){ top.x - s * 0.4f, top.y + s * 0.1f }, (Vector2){ top.x + s * 0.4f, top.y + s * 0.1f }, s * 0.1f, Fade(gold, alpha));
+        for (int k = -1; k <= 1; k++)
+            tri((Vector2){ top.x + (float)k * s * 0.4f - s * 0.07f, top.y + s * 0.1f }, (Vector2){ top.x + (float)k * s * 0.4f + s * 0.07f, top.y + s * 0.1f },
+                (Vector2){ top.x + (float)k * s * 0.4f, top.y - s * ((k == 0) ? 0.75f : 0.55f) }, Fade(gold, alpha));
+        BeginBlendMode(BLEND_ADDITIVE);
+        DrawCircleV((Vector2){ top.x, top.y - s * 0.3f }, s * (0.6f + 0.08f * sinf(time * 7.0f)), Fade((Color){ 255, 80, 200, 255 }, 0.14f * alpha));
+        EndBlendMode();
+    }
+    /* head: two big horns, two small horns, pointed ears */
+    for (int side = -1; side <= 1; side += 2) {
+        float f = (float)side;
+
+        tri((Vector2){ cx + f * s * 0.95f, cy - s * 0.25f + sway }, (Vector2){ cx + f * s * 1.7f, cy - s * 0.7f + sway },
+            (Vector2){ cx + f * s * 0.9f, cy + s * 0.35f + sway }, Fade(skin_dark, alpha));
+        draw_horn(cx + f * s * 0.5f, cy - s * 0.78f + sway, f, s * 1.25f, alpha);
+        draw_horn(cx + f * s * 0.9f, cy - s * 0.4f + sway, f, s * 0.7f, alpha);
+    }
+    DrawCircleV((Vector2){ cx, cy + sway }, s * 1.05f, Fade(skin, alpha));
+    DrawCircleV((Vector2){ cx, cy + s * 0.55f + sway }, s * 0.78f, Fade(skin, alpha));
+    DrawCircleV((Vector2){ cx - s * 0.35f, cy - s * 0.4f + sway }, s * 0.5f, Fade(mixc(skin, WHITE, 0.14f), alpha));
+    /* crown */
+    {
+        float cyb = cy - s * 0.82f + sway;
+
+        quad((Vector2){ cx - s * 0.8f, cyb + s * 0.22f }, (Vector2){ cx + s * 0.8f, cyb + s * 0.22f },
+             (Vector2){ cx + s * 0.8f, cyb - s * 0.12f }, (Vector2){ cx - s * 0.8f, cyb - s * 0.12f }, Fade(gold, alpha));
+        for (int k = 0; k < 5; k++) {
+            float fx = cx - s * 0.8f + (float)k * s * 0.4f;
+
+            tri((Vector2){ fx - s * 0.2f, cyb - s * 0.12f }, (Vector2){ fx + s * 0.2f, cyb - s * 0.12f }, (Vector2){ fx, cyb - s * ((k % 2 == 0) ? 0.62f : 0.42f) }, Fade(gold, alpha));
+            DrawCircleV((Vector2){ fx, cyb + s * 0.05f }, s * 0.06f, Fade((Color){ 240, 30, 70, 255 }, alpha));
+        }
+    }
+    /* eyes: white hot with red fire, a scar across the left one, heavy brows */
+    for (int side = -1; side <= 1; side += 2) {
+        float f = (float)side;
+        float ex = cx + f * s * 0.45f, ey = cy - s * 0.05f + sway;
+
+        DrawLineEx((Vector2){ cx + f * s * 0.95f, cy - s * 0.5f + sway - f * anger * s * 0.06f }, (Vector2){ cx + f * s * 0.08f, cy - s * 0.2f + sway + f * anger * s * 0.06f },
+                   s * 0.22f, Fade((Color){ 24, 4, 30, 255 }, alpha));
+        tri((Vector2){ ex - f * s * 0.32f, ey - s * 0.02f }, (Vector2){ ex + f * s * 0.32f, ey - s * 0.2f }, (Vector2){ ex + f * s * 0.32f, ey + s * 0.2f },
+            Fade((Color){ 255, 245, 220, 255 }, alpha));
+        DrawEllipse((int)(ex + f * s * 0.06f), (int)ey, s * 0.04f, s * 0.13f, Fade((Color){ 200, 0, 30, 255 }, alpha));
+        BeginBlendMode(BLEND_ADDITIVE);
+        DrawCircleV((Vector2){ ex, ey }, s * (0.34f + 0.1f * anger), Fade((Color){ 255, 50, 50, 255 }, 0.22f * alpha));
+        EndBlendMode();
+    }
+    DrawLineEx((Vector2){ cx - s * 0.75f, cy - s * 0.42f + sway }, (Vector2){ cx - s * 0.2f, cy + s * 0.2f + sway }, 4.0f, Fade((Color){ 255, 120, 120, 255 }, 0.8f * alpha));   /* scar */
+    /* long white beard with braids and gold rings, a mustache */
+    {
+        Color beard = (Color){ 240, 238, 235, 255 };
+
+        tri((Vector2){ cx - s * 0.85f, cy + s * 0.35f + sway }, (Vector2){ cx + s * 0.85f, cy + s * 0.35f + sway }, (Vector2){ cx, cy + s * 1.9f + sway }, Fade(beard, alpha));
+        tri((Vector2){ cx - s * 0.6f, cy + s * 0.5f + sway }, (Vector2){ cx + s * 0.6f, cy + s * 0.5f + sway }, (Vector2){ cx, cy + s * 1.7f + sway }, Fade(mixc(beard, (Color){ 150, 150, 170, 255 }, 0.25f), alpha));
+        for (int side = -1; side <= 1; side += 2) {                   /* mustache */
+            float f = (float)side;
+
+            DrawLineEx((Vector2){ cx, cy + s * 0.42f + sway }, (Vector2){ cx + f * s * 0.6f, cy + s * 0.55f + sway }, s * 0.14f, Fade(beard, alpha));
+            DrawLineEx((Vector2){ cx + f * s * 0.6f, cy + s * 0.55f + sway }, (Vector2){ cx + f * s * 0.75f, cy + s * 0.78f + sway }, s * 0.1f, Fade(beard, alpha));
+        }
+        for (int k = 0; k < 2; k++)                                   /* two gold rings on the beard */
+            DrawRectangle((int)(cx - s * (0.32f - 0.12f * (float)k)), (int)(cy + s * (1.1f + 0.35f * (float)k) + sway), (int)(s * (0.64f - 0.24f * (float)k)), (int)(s * 0.09f), Fade(gold, alpha));
+        DrawRectangle((int)(cx - s * 0.22f), (int)(cy + s * 0.5f + sway), (int)(s * 0.44f), (int)(s * 0.1f), Fade((Color){ 40, 0, 16, 255 }, alpha));   /* mouth under the mustache */
+    }
+    for (int i = 0; i < 9; i++) {                                     /* embers drifting up */
+        float u = fmodf(time * 0.35f + (float)i * 0.111f, 1.0f);
+
+        DrawCircleV((Vector2){ cx + sinf((float)i * 2.3f + time) * s * 1.8f, cy + 3.0f * s - u * 5.5f * s }, 2.0f + (float)(i % 3), Fade((Color){ 255, 130, 80, 255 }, (1.0f - u) * 0.8f * alpha));
+    }
+    if (flash > 0.0f) {
+        BeginBlendMode(BLEND_ADDITIVE);
+        DrawCircleV((Vector2){ cx, cy + s * 0.7f }, s * 3.0f, Fade(WHITE, 0.55f * flash));
+        EndBlendMode();
+    }
+    if (dissolve > 0.0f) {
+        EndScissorMode();
+        for (int i = 0; i < 40; i++) {                                /* he turns into dark smoke */
+            float r1 = (float)((i * 7919) % 1000) / 1000.0f;
+            float r2 = (float)((i * 104729) % 1000) / 1000.0f;
+            float life = fmodf(time * 0.8f + r2, 1.0f);
+
+            DrawCircleV((Vector2){ cx + (r1 - 0.5f) * 6.0f * s, cut_y - life * 2.0f * s }, s * (0.15f + 0.3f * life), Fade(mixc((Color){ 150, 40, 170, 255 }, (Color){ 30, 10, 40, 255 }, life), (1.0f - life) * 0.55f));
+        }
+    }
+}
+
+/* The sky and ground of the final level: black-purple clouds, lightning, a floor that glows through cracks. */
+static void father_scenery(float t, float lightning_strength)
+{
+    DrawRectangleGradientV(0, 0, SCREEN_W, SCREEN_H, (Color){ 6, 0, 16, 255 }, (Color){ 64, 4, 46, 255 });
+    for (int i = 0; i < 5; i++) {                                     /* heavy clouds */
+        float x = fmodf((float)(i * 260) - t * (10.0f + (float)i * 3.0f) + 1300.0f, 1300.0f) - 150.0f;
+
+        DrawEllipse((int)x, 110 + (i % 2) * 40, 150.0f, 34.0f, Fade((Color){ 20, 4, 34, 255 }, 0.95f));
+        DrawEllipse((int)x + 70, 96 + (i % 2) * 40, 100.0f, 28.0f, Fade((Color){ 28, 6, 44, 255 }, 0.95f));
+    }
+    if (lightning_strength > 0.0f && fmodf(t, 3.2f) > 3.05f)
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, Fade(WHITE, 0.30f * lightning_strength));
+    DrawRectangle(0, (int)GROUND_Y + 28, SCREEN_W, SCREEN_H, (Color){ 18, 6, 28, 255 });
+    DrawRectangle(0, (int)GROUND_Y + 28, SCREEN_W, 3, Fade((Color){ 255, 70, 70, 255 }, 0.8f));
+    for (int i = 0; i < 9; i++) {                                     /* glowing cracks in the ground */
+        float x = 40.0f + (float)i * 115.0f;
+        float p = 0.5f + 0.5f * sinf(t * 2.0f + (float)i);
+
+        DrawLineEx((Vector2){ x, GROUND_Y + 30.0f }, (Vector2){ x + 20.0f, GROUND_Y + 50.0f }, 2.0f, Fade((Color){ 255, 90, 50, 255 }, 0.5f * p));
+        DrawLineEx((Vector2){ x + 20.0f, GROUND_Y + 50.0f }, (Vector2){ x + 6.0f, GROUND_Y + 66.0f }, 2.0f, Fade((Color){ 255, 90, 50, 255 }, 0.4f * p));
+    }
+}
+
+/* The floor of tiles: during the opening some of them crack and fall away (about 12 of 100). */
+static void tile_floor(float pt, float t)
+{
+    for (int row = 0; row < 3; row++)
+        for (int col = 0; col < 16; col++) {
+            int hsh = (col * 37 + row * 91 + 17) % 100;
+            bool vanishes = (hsh < 14);
+            float td = 0.3f + (float)((col * 53 + row * 29) % 100) / 100.0f * 2.4f;     /* when this tile falls */
+            float x = 12.0f + (float)col * 58.5f, y = GROUND_Y + 6.0f + (float)row * 14.0f;
+            float k = vanishes ? clamp01((pt - td) / 0.6f) : 0.0f;
+            Color c = ((col + row) % 2) ? (Color){ 60, 26, 84, 255 } : (Color){ 48, 20, 70, 255 };
+
+            if (vanishes && pt > td - 0.35f)
+                DrawRectangle((int)x - 1, (int)y - 1, 58, 14, (Color){ 4, 0, 10, 255 });            /* the dark void under the tile */
+            if (k >= 1.0f)
+                continue;
+            if (vanishes && pt > td - 0.35f && pt <= td) {                                          /* cracking: shake and glow red */
+                x += sinf(t * 90.0f) * 1.5f;
+                c = mixc(c, (Color){ 255, 80, 60, 255 }, 0.5f);
+            }
+            DrawRectangle((int)x, (int)(y + k * 90.0f), 56, 12, Fade(c, 1.0f - k));
+            DrawRectangle((int)x, (int)(y + k * 90.0f), 56, 2, Fade(WHITE, 0.15f * (1.0f - k)));
+        }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -617,6 +865,16 @@ void boss_draw_arena_decor(const Layout *l, const Game *g, float time)
     float s = (h < w ? h : w) * 0.17f;
 
     BeginScissorMode(l->ox, l->oy, (int)w, (int)h);
+    if (g->boss_kind == 3) {                                          /* the Demon Father watches from the dark */
+        draw_demon_father(cx, cy + s * 0.2f, s * 0.9f, time * 0.5f, 0.09f, 0.6f, 0.0f, 0.0f);
+        for (int i = 0; i < 14; i++) {                                /* embers floating up */
+            float u = fmodf(time * (0.10f + 0.03f * (float)(i % 4)) + (float)i * 0.071f, 1.0f);
+
+            DrawCircleV((Vector2){ (float)l->ox + (float)((i * 151) % 1000) / 1000.0f * w, (float)l->oy + h * (1.0f - u) }, 2.0f + (float)(i % 3), Fade((Color){ 255, 120, 90, 255 }, 0.35f * (1.0f - u)));
+        }
+        EndScissorMode();
+        return;
+    }
     if (g->boss_kind == 2) {                                          /* the Demon Engineer's server room */
         draw_engineer(cx, cy, s, time * 0.6f, 0.14f, 0.3f, 0.0f, 0.0f, 0.0f);
         for (int col = 0; col < g->width; col++) {
@@ -654,9 +912,10 @@ void boss_draw_arena_decor(const Layout *l, const Game *g, float time)
  * The head is at (hx, hy) and the body trails to the left. Every body piece has a dark
  * outline, a green body, a light belly stripe and a diamond pattern on the back.
  */
-static void story_snake(float hx, float hy, int len, float time, float wiggle, int mood)
+static void story_snake_ex(float hx, float hy, int len, float time, float wiggle, int mood, int pal, bool crown)
 {
-    Color dark = (Color){ 6, 70, 78, 255 };
+    bool father = (pal == 1);              /* the Demon Father as a snake: purple, red eyes, gold crown */
+    Color dark = father ? (Color){ 40, 6, 70, 255 } : (Color){ 6, 70, 78, 255 };
     Color ink = (Color){ 10, 20, 30, 255 };
 
     for (int i = len - 1; i >= 1; i--) {
@@ -664,7 +923,8 @@ static void story_snake(float hx, float hy, int len, float time, float wiggle, i
         float r = 13.0f - 7.0f * k;
         float x = hx - (float)i * 14.0f;
         float y = hy + sinf(time * 4.0f - (float)i * 0.55f) * wiggle;
-        Color body = mixc((Color){ 90, 245, 150, 255 }, (Color){ 0, 150, 130, 255 }, k);
+        Color body = father ? mixc((Color){ 190, 90, 250, 255 }, (Color){ 70, 10, 120, 255 }, k)
+                            : mixc((Color){ 90, 245, 150, 255 }, (Color){ 0, 150, 130, 255 }, k);
 
         if (mood == MOOD_SCARED) {
             x += sinf(time * 55.0f + (float)i) * 1.6f;
@@ -672,7 +932,7 @@ static void story_snake(float hx, float hy, int len, float time, float wiggle, i
         }
         DrawCircleV((Vector2){ x, y }, r + 2.0f, dark);
         DrawCircleV((Vector2){ x, y }, r, body);
-        DrawEllipse((int)x, (int)(y + r * 0.45f), r * 0.75f, r * 0.38f, Fade((Color){ 230, 255, 190, 255 }, 0.9f));       /* belly */
+        DrawEllipse((int)x, (int)(y + r * 0.45f), r * 0.75f, r * 0.38f, Fade(father ? (Color){ 255, 215, 120, 255 } : (Color){ 230, 255, 190, 255 }, 0.9f));       /* belly */
         if (i % 2 == 0) {                                                                                                      /* diamond on the back */
             tri((Vector2){ x - r * 0.45f, y - r * 0.15f }, (Vector2){ x + r * 0.45f, y - r * 0.15f }, (Vector2){ x, y - r * 0.85f }, Fade(dark, 0.7f));
             tri((Vector2){ x - r * 0.3f, y - r * 0.35f }, (Vector2){ x + r * 0.3f, y - r * 0.35f }, (Vector2){ x, y + r * 0.05f }, Fade(dark, 0.5f));
@@ -681,7 +941,7 @@ static void story_snake(float hx, float hy, int len, float time, float wiggle, i
     {   /* head */
         float x = hx, y = hy + sinf(time * 4.0f) * wiggle;
         float er = (mood == MOOD_SCARED) ? 6.5f : 5.0f;
-        Color head = (Color){ 110, 255, 165, 255 };
+        Color head = father ? (Color){ 200, 110, 255, 255 } : (Color){ 110, 255, 165, 255 };
         float flick = fmodf(time * 2.2f, 1.0f);
 
         if (mood == MOOD_SCARED) {
@@ -697,12 +957,12 @@ static void story_snake(float hx, float hy, int len, float time, float wiggle, i
         }
         DrawEllipse((int)(x + 8.0f), (int)(y + 2.0f), 21.0f, 15.0f, dark);                   /* snout */
         DrawEllipse((int)(x + 8.0f), (int)(y + 2.0f), 19.0f, 13.0f, head);
-        DrawEllipse((int)(x + 10.0f), (int)(y + 8.0f), 14.0f, 5.0f, Fade((Color){ 230, 255, 190, 255 }, 0.9f));
+        DrawEllipse((int)(x + 10.0f), (int)(y + 8.0f), 14.0f, 5.0f, Fade(father ? (Color){ 255, 215, 120, 255 } : (Color){ 230, 255, 190, 255 }, 0.9f));
         DrawCircleV((Vector2){ x + 22.0f, y + 1.0f }, 1.6f, ink);                            /* nostril */
         DrawCircleV((Vector2){ x + 3.0f, y - 8.0f }, 3.0f, Fade(dark, 0.6f));                /* head markings */
         DrawCircleV((Vector2){ x - 4.0f, y - 6.0f }, 2.2f, Fade(dark, 0.6f));
         DrawCircleV((Vector2){ x + 7.0f, y - 3.0f }, er + 1.5f, ink);                        /* eye */
-        DrawCircleV((Vector2){ x + 7.0f, y - 3.0f }, er, WHITE);
+        DrawCircleV((Vector2){ x + 7.0f, y - 3.0f }, er, father ? (Color){ 255, 90, 90, 255 } : WHITE);
         DrawCircleV((Vector2){ x + 9.0f, y - 3.0f }, (mood == MOOD_SCARED) ? 1.8f : 3.0f, ink);
         DrawCircleV((Vector2){ x + 10.0f, y - 4.2f }, 1.0f, WHITE);
         if (mood == MOOD_ANGRY)
@@ -713,7 +973,22 @@ static void story_snake(float hx, float hy, int len, float time, float wiggle, i
             DrawCircleV((Vector2){ x + 3.0f, y + 6.0f }, 3.0f, Fade((Color){ 255, 120, 140, 255 }, 0.6f));   /* blush */
         if (mood == MOOD_SCARED)
             DrawCircleV((Vector2){ x - 8.0f, y - 18.0f - fmodf(time * 20.0f, 8.0f) }, 2.5f, (Color){ 150, 220, 255, 255 });   /* sweat */
+        if (crown || father) {                                                              /* a small gold crown */
+            Color gold = (Color){ 255, 205, 70, 255 };
+            float cy0 = y - 13.0f;
+
+            quad((Vector2){ x - 6.0f, cy0 + 4.0f }, (Vector2){ x + 12.0f, cy0 + 4.0f }, (Vector2){ x + 12.0f, cy0 - 3.0f }, (Vector2){ x - 6.0f, cy0 - 3.0f }, gold);
+            for (int i = 0; i < 3; i++)
+                tri((Vector2){ x - 6.0f + (float)i * 9.0f, cy0 - 3.0f }, (Vector2){ x - 0.0f + (float)i * 9.0f - 3.0f + 3.0f, cy0 - 3.0f },
+                    (Vector2){ x - 3.0f + (float)i * 9.0f, cy0 - 11.0f }, gold);
+            DrawCircleV((Vector2){ x + 3.0f, cy0 + 0.5f }, 1.8f, (Color){ 230, 40, 60, 255 });
+        }
     }
+}
+
+static void story_snake(float hx, float hy, int len, float time, float wiggle, int mood)
+{
+    story_snake_ex(hx, hy, len, time, wiggle, mood, 0, false);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -809,8 +1084,8 @@ void boss_draw_warning(float t, int boss)
     float shake = 8.0f * (1.0f - t / BOSS_WARNING_SEC);
     Camera2D cam = { 0 };
     float pulse = 0.5f + 0.5f * sinf(t * 12.0f);
-    Color main = (boss == 2) ? (Color){ 60, 230, 255, 255 } : (Color){ 255, 60, 60, 255 };
-    Color dim = (boss == 2) ? (Color){ 0, 40, 60, 255 } : (Color){ 60, 0, 0, 255 };
+    Color main = (boss == 3) ? (Color){ 220, 70, 255, 255 } : (boss == 2) ? (Color){ 60, 230, 255, 255 } : (Color){ 255, 60, 60, 255 };
+    Color dim = (boss == 3) ? (Color){ 40, 0, 60, 255 } : (boss == 2) ? (Color){ 0, 40, 60, 255 } : (Color){ 60, 0, 0, 255 };
 
     cam.offset = (Vector2){ sinf(t * 70.0f) * shake, cosf(t * 83.0f) * shake };
     cam.zoom = 1.0f;
@@ -819,7 +1094,7 @@ void boss_draw_warning(float t, int boss)
     BeginMode2D(cam);
     if (boss == 2)
         code_rain(t, 1.0f);
-    DrawRectangle(-20, -20, SCREEN_W + 40, SCREEN_H + 40, Fade((boss == 2) ? (Color){ 0, 160, 200, 255 } : (Color){ 200, 0, 20, 255 }, 0.12f + 0.22f * pulse));
+    DrawRectangle(-20, -20, SCREEN_W + 40, SCREEN_H + 40, Fade((boss == 3) ? (Color){ 150, 0, 200, 255 } : (boss == 2) ? (Color){ 0, 160, 200, 255 } : (Color){ 200, 0, 20, 255 }, 0.12f + 0.22f * pulse));
     for (int i = 0; i < 6; i++) {                                     /* alarm rings spreading out */
         float r = fmodf(t * 320.0f + (float)i * 120.0f, 720.0f);
 
@@ -843,7 +1118,7 @@ void boss_draw_warning(float t, int boss)
         centered("WARNING!", SCREEN_W / 2, SCREEN_H / 2 - 60, 110, main);
     }
     if (t > 0.8f)
-        centered((boss == 2) ? "ANOTHER PRESENCE... AND THIS ONE CAN CODE." : "A DARK PRESENCE APPROACHES...",
+        centered((boss == 3) ? "THE TRUE BOSS HAS ARRIVED. THERE IS NO TURNING BACK." : (boss == 2) ? "ANOTHER PRESENCE... AND THIS ONE CAN CODE." : "A DARK PRESENCE APPROACHES...",
                  SCREEN_W / 2, SCREEN_H / 2 + 70, 28, (Color){ 255, 220, 220, 255 });
     EndMode2D();
 }
@@ -899,6 +1174,31 @@ static const Page LOSE2_PAGES[] = {
     { NULL, "A true programmer never gives up. Debug and try again!" }
 };
 
+static const Page INTRO3_PAGES[] = {
+    { NULL, "The Demon Engineer is gone... and the sky turns pitch black." },
+    { NULL, "The ground cracks open. Something enormous is rising up..." },
+    { "DEMON FATHER", "You have some nerve, daring to bully my sons!" },
+    { "DEMON FATHER", "Today I will teach you a lesson you will NEVER forget!" },
+    { NULL, "The ground starts to vanish! Tiles crumble into the dark void." },
+    { NULL, "The Demon Father, the real boss, turns himself into a snake!" },
+    { NULL, "Catch him to win. Touch a wall or a hole, and it is over!" },
+    { NULL, "This is the FINAL level. Good luck, little snake!" }
+};
+static const Page WIN3_PAGES[] = {
+    { NULL, "The snake lunges and catches the Demon Father!" },
+    { "DEMON FATHER", "Impossible... beaten by a tiny snake? ...Hmph. You are strong." },
+    { NULL, "The Demon King and the Demon Engineer run to their father's side." },
+    { "DEMON FATHER", "You have earned my respect. You are the strongest snake in the world!" },
+    { NULL, "You cleared EVERY level of Neon Snake!" },
+    { NULL, "CONGRATULATIONS! Thank you for playing!  +300 points" }
+};
+static const Page LOSE3_PAGES[] = {
+    { NULL, "Oh no... the snake lost its footing and fell into the Demon Father's trap." },
+    { "DEMON FATHER", "Hmph. Is that all you have, little snake?" },
+    { NULL, "But a true hero never gives up. Every great snake fails a few times!" },
+    { NULL, "KEEP TRYING! You are so close. Play again and catch him!" }
+};
+
 static const Page *pages_of(StoryKind kind, int *count)
 {
     switch (kind) {
@@ -917,6 +1217,15 @@ static const Page *pages_of(StoryKind kind, int *count)
     case STORY2_LOSE:
         *count = (int)(sizeof LOSE2_PAGES / sizeof LOSE2_PAGES[0]);
         return LOSE2_PAGES;
+    case STORY3_INTRO:
+        *count = (int)(sizeof INTRO3_PAGES / sizeof INTRO3_PAGES[0]);
+        return INTRO3_PAGES;
+    case STORY3_WIN:
+        *count = (int)(sizeof WIN3_PAGES / sizeof WIN3_PAGES[0]);
+        return WIN3_PAGES;
+    case STORY3_LOSE:
+        *count = (int)(sizeof LOSE3_PAGES / sizeof LOSE3_PAGES[0]);
+        return LOSE3_PAGES;
     default:
         *count = (int)(sizeof LOSE_PAGES / sizeof LOSE_PAGES[0]);
         return LOSE_PAGES;
@@ -982,6 +1291,27 @@ int boss_story_cue(StoryKind kind, int page, float t0, float t1)
         if (page == 3 && crossed(t0, t1, 0.2f))
             return BOSS_CUE_GLITCH;
         if (page == 4 && crossed(t0, t1, 0.1f))
+            return BOSS_CUE_VICTORY;
+    } else if (kind == STORY3_INTRO) {
+        if (page == 1 && crossed(t0, t1, 1.0f))
+            return BOSS_CUE_ROAR;
+        if (page == 3 && crossed(t0, t1, 0.2f))
+            return BOSS_CUE_ROAR;
+        if (page == 4 && (crossed(t0, t1, 0.4f) || crossed(t0, t1, 1.0f) || crossed(t0, t1, 1.6f) || crossed(t0, t1, 2.2f)))
+            return BOSS_CUE_GLITCH;
+        if (page == 5 && crossed(t0, t1, 0.5f))
+            return BOSS_CUE_GLITCH;
+    } else if (kind == STORY3_WIN) {
+        if (page == 0 && crossed(t0, t1, 1.1f))
+            return BOSS_CUE_SLASH;
+        if (page == 4 && crossed(t0, t1, 0.1f))
+            return BOSS_CUE_VICTORY;
+        if (page == 5 && crossed(t0, t1, 0.1f))
+            return BOSS_CUE_VICTORY;
+    } else if (kind == STORY3_LOSE) {
+        if (page == 0 && crossed(t0, t1, 1.2f))
+            return BOSS_CUE_GLITCH;
+        if (page == 3 && crossed(t0, t1, 0.1f))
             return BOSS_CUE_VICTORY;
     } else if (kind == STORY2_LOSE) {
         if (page == 0 && crossed(t0, t1, 0.2f))
@@ -1375,6 +1705,170 @@ static void scene_lose2(int page, float pt, float T)
 }
 
 /* ------------------------------------------------------------------------- */
+/* Scenes of the final boss: the Demon Father                                */
+/* ------------------------------------------------------------------------- */
+
+#define FATHER_X 730.0f
+#define FATHER_Y 262.0f
+#define FATHER_S 48.0f
+
+/* A burst of colored sparks (fireworks). */
+static void fireworks(float t)
+{
+    for (int k = 0; k < 6; k++) {
+        float u = fmodf(t * 0.6f + (float)k * 0.17f, 1.0f);
+        float cx = 120.0f + (float)((k * 173) % 760), cy = 100.0f + (float)((k * 97) % 180);
+        Color cc = (k % 3 == 0) ? (Color){ 255, 90, 120, 255 } : (k % 3 == 1) ? (Color){ 255, 220, 80, 255 } : (Color){ 100, 230, 255, 255 };
+
+        for (int i = 0; i < 18; i++) {
+            float a = (float)i * 0.349f;
+            float r = 20.0f + 120.0f * u;
+
+            DrawCircleV((Vector2){ cx + cosf(a) * r, cy + sinf(a) * r + 30.0f * u * u }, 3.0f * (1.0f - u) + 1.0f, Fade(cc, 1.0f - u));
+        }
+    }
+}
+
+static void scene_intro3(int page, float pt, float T)
+{
+    float shake = (page == 2 && pt < 1.4f) ? 7.0f * (1.0f - pt / 1.4f) : (page == 1 && pt > 1.0f) ? 3.0f : 0.0f;
+    Camera2D cam = { 0 };
+
+    cam.zoom = 1.0f;
+    cam.offset = (Vector2){ sinf(T * 80.0f) * shake, cosf(T * 90.0f) * shake };
+    father_scenery(T, (page <= 1) ? 1.0f : 0.5f);
+    if (page >= 4)
+        tile_floor((page == 4) ? pt : 99.0f, T);
+    BeginMode2D(cam);
+
+    if (page == 1) {                                                  /* a huge silhouette rises, then he is lit up */
+        float rise = smooth(pt / 2.5f);
+
+        draw_demon_father(FATHER_X, FATHER_Y + (1.0f - rise) * 360.0f, FATHER_S + 6.0f, T, 0.25f + 0.75f * clamp01((pt - 1.5f) / 1.0f), 0.4f, 0.0f, 0.0f);
+    } else if (page == 2 || page == 3) {
+        draw_demon_father(FATHER_X, FATHER_Y, FATHER_S + 6.0f, T, 1.0f, (page == 3) ? 1.0f : 0.7f, 0.0f, 0.0f);
+        if (page == 3)
+            for (int k = 0; k < 3; k++) {                             /* shock waves */
+                float u = fmodf(pt * 1.1f + (float)k * 0.33f, 1.0f);
+
+                DrawCircleLines((int)FATHER_X, (int)FATHER_Y, 80.0f + 320.0f * u, Fade((Color){ 255, 80, 200, 255 }, 1.0f - u));
+            }
+    } else if (page >= 5) {
+        /* he shrinks into smoke and a snake appears; later the snake slithers around */
+        float k = (page == 5) ? clamp01(pt / 1.6f) : 1.0f;
+        float fs = (FATHER_S + 6.0f) * (1.0f - 0.7f * smooth(k));
+
+        if (k < 1.0f)
+            draw_demon_father(FATHER_X, FATHER_Y + 150.0f * smooth(k), fs, T, 1.0f - smooth(k), 1.0f, 0.0f, 0.0f);
+        for (int i = 0; i < 12 && page == 5; i++) {                   /* purple smoke puffs */
+            float u = fmodf(pt * 1.2f + (float)i * 0.083f, 1.0f);
+
+            DrawCircleV((Vector2){ FATHER_X + sinf((float)i * 2.1f) * 90.0f * u, GROUND_Y - 40.0f - 120.0f * u }, 10.0f + 26.0f * u, Fade((Color){ 140, 40, 170, 255 }, 0.4f * (1.0f - u)));
+        }
+        if (k > 0.45f)
+            story_snake_ex(FATHER_X + 120.0f + ((page >= 6) ? 40.0f * sinf(T * 1.4f) : 0.0f), GROUND_Y + 8.0f, 12, T, 7.0f, MOOD_ANGRY, 1, true);
+    }
+    EndMode2D();
+    if (page == 4 && pt > 0.3f)
+        centered("The floor is vanishing!", SCREEN_W / 2, 130, 30, Fade((Color){ 255, 140, 160, 255 }, 0.6f + 0.4f * sinf(T * 8.0f)));
+    story_snake_ex(220.0f, GROUND_Y, 11, T, (page >= 6) ? 3.0f : 1.0f, (page >= 6) ? MOOD_ANGRY : MOOD_SCARED, 0, false);
+}
+
+static void scene_win3(int page, float pt, float T)
+{
+    float day = (page <= 1) ? 1.0f : (page == 2) ? 0.5f : 0.0f;                 /* darkness: 1 = black sky, 0 = sunny day */
+    float hero_x = (page == 0) ? 300.0f + 270.0f * smooth(pt / 1.2f) : (page >= 4) ? 470.0f : 250.0f;
+
+    if (day > 0.9f)
+        father_scenery(T, 0.5f);
+    else
+        story_scenery(T, (page == 2) ? 0.35f - 0.35f * smooth(pt / 3.0f) : 0.0f);
+    if (page == 0) {                                                  /* the snake catches the Demon Father snake */
+        story_snake_ex(740.0f + 5.0f * sinf(T * 20.0f), GROUND_Y + 8.0f, 12, T, 8.0f, MOOD_HURT, 1, true);
+        if (pt > 1.1f) {
+            float u = clamp01((pt - 1.1f) / 0.4f);
+
+            BeginBlendMode(BLEND_ADDITIVE);
+            for (int i = 0; i < 14; i++)
+                DrawLineEx((Vector2){ 640.0f, GROUND_Y - 10.0f }, (Vector2){ 640.0f + cosf((float)i * 0.449f) * 90.0f * u, GROUND_Y - 10.0f + sinf((float)i * 0.449f) * 90.0f * u }, 4.0f, Fade((Color){ 255, 240, 140, 255 }, 1.0f - u * 0.7f));
+            EndBlendMode();
+            centered("CAUGHT!", 640, (int)GROUND_Y - 150, 54, (Color){ 255, 230, 90, 255 });
+        }
+    } else if (page == 1) {                                           /* he changes back and kneels in front of the winner */
+        float k = smooth(pt / 1.0f);
+
+        draw_demon_father(FATHER_X, FATHER_Y + 50.0f, FATHER_S * (0.4f + 0.45f * k), T, k, 0.1f, (pt < 1.0f) ? 1.0f - pt : 0.0f, 0.0f);
+    } else if (page == 2 || page == 3) {                              /* the whole demon family */
+        draw_demon_king(480.0f, 300.0f, 30.0f, T, 1.0f, 0.1f, 0.0f, 0.0f, 0.0f);
+        draw_engineer(640.0f, 300.0f, 30.0f, T, 1.0f, 0.1f, 0.0f, 0.0f, 0.0f);
+        draw_demon_father(820.0f, 290.0f, 33.0f, T, 1.0f, 0.1f, 0.0f, 0.0f);
+    } else {                                                          /* the final celebration */
+        fireworks(T);
+        draw_demon_king(150.0f, 330.0f, 24.0f, T, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        draw_engineer(300.0f, 330.0f, 24.0f, T, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        draw_demon_father(810.0f, 330.0f, 26.0f, T, 1.0f, 0.0f, 0.0f, 0.0f);
+        for (int i = 0; i < 40; i++) {
+            float u = fmodf(T * (0.25f + 0.05f * (float)(i % 5)) + (float)i * 0.173f, 1.0f);
+            Color cc = (i % 3 == 0) ? (Color){ 255, 90, 120, 255 } : (i % 3 == 1) ? (Color){ 255, 220, 80, 255 } : (Color){ 90, 220, 255, 255 };
+
+            DrawRectanglePro((Rectangle){ (float)((i * 71) % SCREEN_W), -20.0f + u * 540.0f, 8.0f, 4.0f }, (Vector2){ 0, 0 }, T * 200.0f + (float)i * 40.0f, cc);
+        }
+        if (page == 5) {
+            float sc = 1.0f + 0.04f * sinf(T * 4.0f);
+
+            centered("CONGRATULATIONS!", SCREEN_W / 2 + 3, 123, (int)(66.0f * sc), (Color){ 90, 40, 0, 255 });
+            centered("CONGRATULATIONS!", SCREEN_W / 2, 120, (int)(66.0f * sc), (Color){ 255, 225, 90, 255 });
+            centered("ALL LEVELS CLEARED", SCREEN_W / 2 + 2, 198, 28, (Color){ 20, 30, 70, 255 });
+            centered("ALL LEVELS CLEARED", SCREEN_W / 2, 196, 28, WHITE);
+        }
+    }
+    if (page != 0)
+        story_snake_ex(hero_x, GROUND_Y, 11, T, (page >= 4) ? 6.0f : 2.0f, (page >= 2) ? MOOD_HAPPY : MOOD_ANGRY, 0, page >= 4);
+    else
+        story_snake_ex(hero_x - 120.0f, GROUND_Y + 8.0f, 11, T, 3.0f, MOOD_ANGRY, 0, false);
+}
+
+static void scene_lose3(int page, float pt, float T)
+{
+    float day = (page <= 1) ? 1.0f : (page == 2) ? 0.6f - 0.3f * smooth(pt / 3.0f) : 0.25f - 0.25f * smooth(pt / 3.0f);
+
+    if (page <= 1) {
+        father_scenery(T, 0.5f);
+        tile_floor(99.0f, T);
+        draw_demon_father(FATHER_X, FATHER_Y, FATHER_S + 4.0f, T, 1.0f, 0.9f, 0.0f, 0.0f);
+        if (page == 0) {                                              /* the snake is falling into a hole */
+            float k = smooth(pt / 1.6f);
+
+            DrawEllipse(250, (int)GROUND_Y + 40, 70.0f, 16.0f, (Color){ 2, 0, 6, 255 });
+            DrawEllipseLines(250, (int)GROUND_Y + 40, 70.0f + 4.0f * sinf(T * 6.0f), 16.0f, (Color){ 190, 60, 220, 255 });
+            story_snake_ex(250.0f, GROUND_Y + 40.0f * k, 11, T, 6.0f, MOOD_HURT, 0, false);
+            return;
+        }
+        story_snake_ex(250.0f + 5.0f * sinf(T * 20.0f), GROUND_Y, 11, T, 5.0f, MOOD_HURT, 0, false);
+        return;
+    }
+    story_scenery(T, day);
+    if (page == 3) {                                                  /* cheer up: stars burst around a snake with a headband */
+        float hop = fabsf(sinf(T * 4.0f)) * 36.0f;
+
+        for (int i = 0; i < 14; i++) {
+            float a = (float)i * 0.449f + T * 0.5f, r = 120.0f + 30.0f * sinf(T * 3.0f + (float)i);
+            Vector2 c = { 480.0f + cosf(a) * r * 1.5f, 250.0f + sinf(a) * r * 0.7f };
+
+            tri((Vector2){ c.x, c.y - 9.0f }, (Vector2){ c.x - 6.0f, c.y + 5.0f }, (Vector2){ c.x + 6.0f, c.y + 5.0f }, Fade((Color){ 255, 225, 90, 255 }, 0.9f));
+            tri((Vector2){ c.x, c.y + 9.0f }, (Vector2){ c.x - 6.0f, c.y - 5.0f }, (Vector2){ c.x + 6.0f, c.y - 5.0f }, Fade((Color){ 255, 225, 90, 255 }, 0.9f));
+        }
+        centered("KEEP TRYING!", SCREEN_W / 2 + 3, 103, 64, (Color){ 90, 40, 0, 255 });
+        centered("KEEP TRYING!", SCREEN_W / 2, 100, 64, (Color){ 255, 225, 90, 255 });
+        story_snake_ex(480.0f, GROUND_Y - hop, 11, T, 6.0f, MOOD_HAPPY, 0, false);
+        DrawLineEx((Vector2){ 474.0f, GROUND_Y - hop - 13.0f }, (Vector2){ 500.0f, GROUND_Y - hop - 14.0f }, 5.0f, (Color){ 235, 60, 70, 255 });         /* headband */
+        DrawLineEx((Vector2){ 474.0f, GROUND_Y - hop - 13.0f }, (Vector2){ 462.0f, GROUND_Y - hop - 6.0f }, 3.0f, (Color){ 235, 60, 70, 255 });
+        return;
+    }
+    story_snake_ex(300.0f, GROUND_Y, 11, T, 2.0f, (page == 2) ? MOOD_ANGRY : MOOD_HURT, 0, false);
+}
+
+/* ------------------------------------------------------------------------- */
 /* Whole page: scene + black bars + dialogue box + SKIP button               */
 /* ------------------------------------------------------------------------- */
 
@@ -1405,8 +1899,14 @@ void boss_draw_story(StoryKind kind, int page, float pt, float total, int chars)
         scene_intro2(page, pt, total);
     else if (kind == STORY2_WIN)
         scene_win2(page, pt, total);
-    else
+    else if (kind == STORY2_LOSE)
         scene_lose2(page, pt, total);
+    else if (kind == STORY3_INTRO)
+        scene_intro3(page, pt, total);
+    else if (kind == STORY3_WIN)
+        scene_win3(page, pt, total);
+    else
+        scene_lose3(page, pt, total);
 
     /* cinema bars + dialogue box */
     DrawRectangle(0, 0, SCREEN_W, (int)TOP_BAR, BLACK);

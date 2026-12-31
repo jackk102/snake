@@ -20,6 +20,7 @@ typedef enum {
     SONG_TURBO,
     SONG_BOSS,                      /* the Demon King's theme (not in the song menu) */
     SONG_BOSS2,                     /* the Demon Engineer's theme (not in the song menu) */
+    SONG_BOSS3,                     /* the Demon Father's chase theme (not in the song menu) */
     SONG_COUNT
 } SongId;
 

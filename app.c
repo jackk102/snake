@@ -108,6 +108,7 @@ static void start_game(App *app, int width, int height)
     app->new_record = false;
     app->boss_done = false;
     app->boss2_done = false;
+    app->boss3_done = false;
     app->error[0] = '\0';
     app->screen = SCREEN_PLAY;
 }
@@ -278,7 +279,7 @@ static void judge_press(App *app)
 
 static bool story_is_intro(StoryKind kind)
 {
-    return kind == STORY_INTRO || kind == STORY2_INTRO;
+    return kind == STORY_INTRO || kind == STORY2_INTRO || kind == STORY3_INTRO;
 }
 
 /* Show a story: the intro starts with the WARNING animation (page -1), the others with page 0. */
@@ -366,12 +367,16 @@ static void story_update(App *app, const Input *in)
  */
 static void boss_begin(App *app, int kind)
 {
-    int w = (app->game.width < BOSS_MIN_W) ? BOSS_MIN_W : app->game.width;
-    int h = (app->game.height < BOSS_MIN_H) ? BOSS_MIN_H : app->game.height;
+    int min_w = (kind == 3) ? BOSS3_MIN_W : BOSS_MIN_W;
+    int min_h = (kind == 3) ? BOSS3_MIN_H : BOSS_MIN_H;
+    int w = (app->game.width < min_w) ? min_w : app->game.width;
+    int h = (app->game.height < min_h) ? min_h : app->game.height;
     Game arena;
 
-    if (kind == 2)
-        app->boss2_done = true;                 /* each boss is offered once per run, even if it fails below */
+    if (kind == 3)
+        app->boss3_done = true;                 /* each boss is offered once per run, even if it fails below */
+    else if (kind == 2)
+        app->boss2_done = true;
     else
         app->boss_done = true;
     if (!game_create(&arena, w, h))
@@ -379,7 +384,9 @@ static void boss_begin(App *app, int kind)
     app->saved_game = app->game;
     app->saved_ready = true;
     app->game = arena;
-    if (kind == 2)
+    if (kind == 3)
+        game_reset_boss3(&app->game);
+    else if (kind == 2)
         game_reset_boss2(&app->game);
     else
         game_reset_boss(&app->game);
@@ -389,14 +396,16 @@ static void boss_begin(App *app, int kind)
     app->game.score = app->saved_game.score;     /* the score carries on into the arena */
 
     app->boss_won = false;
-    story_start(app, (kind == 2) ? STORY2_INTRO : STORY_INTRO);
+    story_start(app, (kind == 3) ? STORY3_INTRO : (kind == 2) ? STORY2_INTRO : STORY_INTRO);
 }
 
 /* The boss arena ended (all swords collected, or the snake died). */
 static void boss_finish(App *app)
 {
     app->boss_won = (app->game.state == STATE_WON);
-    if (app->boss_kind == 2)
+    if (app->boss_kind == 3)
+        story_start(app, app->boss_won ? STORY3_WIN : STORY3_LOSE);
+    else if (app->boss_kind == 2)
         story_start(app, app->boss_won ? STORY2_WIN : STORY2_LOSE);
     else
         story_start(app, app->boss_won ? STORY_WIN : STORY_LOSE);
@@ -412,6 +421,15 @@ static void boss_return(App *app)
     app->game = app->saved_game;
     app->saved_ready = false;
     app->game.score = total;
+    if (app->boss_kind == 3) {                  /* the final level ends the whole game: show the results */
+        if (app->boss_won)
+            app->game.score += BOSS3_REWARD;
+        app->game.state = app->boss_won ? STATE_WON : STATE_LOST;
+        snprintf(app->game.message, sizeof app->game.message, app->boss_won ? "You caught the Demon Father! All levels cleared!"
+                                                                            : "The Demon Father won this time. Try again!");
+        finish_game(app);
+        return;
+    }
     if (app->boss_won) {
         app->game.score += (app->boss_kind == 2) ? BOSS2_REWARD : BOSS_REWARD;
         if (app->game.lives < MAX_LIVES)
@@ -521,6 +539,8 @@ static void play_update(App *app, const Input *in)
             boss_begin(app, 1);
         else if (!app->boss2_done && app->game.score >= BOSS2_SCORE)
             boss_begin(app, 2);             /* the Demon King's older brother (after the first one was offered) */
+        else if (!app->boss3_done && app->boss2_done && app->game.score >= BOSS3_SCORE)
+            boss_begin(app, 3);             /* the Demon Father: the final level, it ends the game */
     }
 }
 
@@ -543,7 +563,7 @@ static void over_update(App *app, const Input *in)
 static int song_for_screen(const App *app)
 {
     Screen screen = app->screen;
-    int play_song = (app->game_ready && app->game.boss_level) ? ((app->game.boss_kind == 2) ? SONG_BOSS2 : SONG_BOSS) : app->play_song;
+    int play_song = (app->game_ready && app->game.boss_level) ? ((app->game.boss_kind == 3) ? SONG_BOSS3 : (app->game.boss_kind == 2) ? SONG_BOSS2 : SONG_BOSS) : app->play_song;
 
     switch (screen) {
     case SCREEN_MENU:
@@ -601,7 +621,7 @@ static void update_music_and_lights(App *app)
     if (in_game && app->game_ready)
         hue += (float)(app->game.level - 1) * 40.0f;
     if (in_game && app->game_ready && app->game.boss_level)
-        hue = (app->game.boss_kind == 2) ? 165.0f : 350.0f;   /* the Demon King's land is red, the Engineer's is green-cyan */
+        hue = (app->game.boss_kind == 3) ? 285.0f : (app->game.boss_kind == 2) ? 165.0f : 350.0f;   /* the Demon King's land is red, the Engineer's is green-cyan */
     if (app->screen == SCREEN_PLAY && app->rhythm.fever && !(app->game_ready && app->game.boss_level))
         hue = app->time * 200.0f;                /* Fever: the lights cycle through all colors */
     app->lights.hue = fmodf(hue, 360.0f);
@@ -671,7 +691,7 @@ static void draw_screen(const App *app)
     case SCREEN_BOSS_INTRO:
     case SCREEN_BOSS_END:
         if (app->story_page < 0)
-            boss_draw_warning(app->story_time, (app->story == STORY2_INTRO) ? 2 : 1);
+            boss_draw_warning(app->story_time, (app->story == STORY3_INTRO) ? 3 : (app->story == STORY2_INTRO) ? 2 : 1);
         else
             boss_draw_story(app->story, app->story_page, app->page_time, app->story_time,
                             (int)(app->page_time * BOSS_TYPE_CPS));

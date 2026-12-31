@@ -73,6 +73,20 @@
 #define LETTER_POINTS       30    /* points for one letter                    */
 #define BOSS2_REWARD        150   /* bonus points for defeating the Demon Engineer */
 
+/* The final level: the Demon Father (the real boss) turns into a snake. Catch him to win. */
+#ifndef BOSS3_SCORE
+#define BOSS3_SCORE         1000  /* total score that triggers the final level                   */
+#endif
+#define BOSS3_REWARD        300   /* bonus points for catching the Demon Father                  */
+#define BOSS3_FOE_LEN       6     /* length of the Demon Father snake                             */
+#define BOSS3_FOE_PER       6     /* the Demon Father moves on BOSS3_FOE_MOVES of every BOSS3_FOE_PER steps */
+#define BOSS3_FOE_MOVES     5
+#define BOSS3_HOLE_DIV      10    /* at most 1/BOSS3_HOLE_DIV of all cells vanish                 */
+#define BOSS3_HOLE_MIN_DIV  30    /* at least 1/BOSS3_HOLE_MIN_DIV of all cells vanish            */
+#define FOE_MAX             16
+#define BOSS3_MIN_W         16    /* the final arena is at least this big */
+#define BOSS3_MIN_H         12
+
 /* ------------------------------------------------------------------------- */
 /* Types                                                                     */
 /* ------------------------------------------------------------------------- */
@@ -85,7 +99,9 @@ typedef enum {
     CELL_FOOD,      /* normal food */
     CELL_SPECIAL,   /* booster food: gives a random booster */
     CELL_SWORD,     /* boss level 1 only: collect all of them to win */
-    CELL_LETTER     /* boss level 2 only: a letter of PROGRAMMING (see Game.letters) */
+    CELL_LETTER,    /* boss level 2 only: a letter of PROGRAMMING (see Game.letter_pos) */
+    CELL_HOLE,      /* final level only: a vanished cell, deadly to step on */
+    CELL_FOE        /* final level only: a part of the Demon Father snake: touch it to win */
 } Cell;
 
 typedef enum { DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT } Dir;
@@ -121,6 +137,7 @@ typedef struct {
 #define EV_SLOW     (1u << 10)  /* Slow-mo was applied                       */
 #define EV_SWORD    (1u << 11)  /* picked up a sword (boss level)            */
 #define EV_LETTER   (1u << 12)  /* picked up a letter (second boss level)    */
+#define EV_CAUGHT   (1u << 13)  /* caught the Demon Father (final level)     */
 
 typedef struct {
     /* --- map --- */
@@ -152,13 +169,18 @@ typedef struct {
 
     /* --- hidden boss level --- */
     bool boss_level;        /* true while this Game is a boss arena (either one)  */
-    int boss_kind;          /* 0 = none, 1 = Demon King (swords), 2 = Demon Engineer (letters) */
+    int boss_kind;          /* 0 = none, 1 = Demon King (swords), 2 = Demon Engineer (letters), 3 = Demon Father (final) */
     int swords_left;        /* swords still on the map; 0 = the Demon King falls */
     int swords_total;
     int letters_left;       /* letters still on the map; 0 = the Demon Engineer falls */
     int letters_total;
     Point letter_pos[BOSS2_LETTERS];   /* where letter number i of PROGRAMMING lies            */
     bool letter_got[BOSS2_LETTERS];    /* true once letter number i was collected              */
+    Point foe[FOE_MAX];     /* final level: the Demon Father snake, foe[0] is his head   */
+    int foe_len;
+    Dir foe_dir;
+    int foe_clock;          /* counts the steps, decides when he rests                   */
+    int holes;              /* final level: how many cells vanished                      */
 
     /* --- beat obstacles: deadly only while pulse_on is true (set by the rhythm code) --- */
     Point pulses[MAX_PULSES];
@@ -196,6 +218,9 @@ void game_reset_boss(Game *g);
 
 /* The Demon Engineer's arena: the 11 letters of PROGRAMMING lie scattered on the map. */
 void game_reset_boss2(Game *g);
+
+/* The final level: some cells vanish and the Demon Father runs around as a snake. Catch him! */
+void game_reset_boss3(Game *g);
 
 /* Which letter number lies in this cell? Returns -1 if there is none. */
 int game_letter_at(const Game *g, int x, int y);

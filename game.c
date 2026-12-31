@@ -343,6 +343,8 @@ static bool is_deadly(const Game *g, int x, int y)
     if (!game_in_bounds(g, x, y))
         return true;
     Cell c = g->grid[y][x];
+    if (c == CELL_HOLE)                           /* a vanished cell: even a ghost falls through */
+        return true;
     if (g->ghost_ticks_left <= 0) {               /* a ghost passes through obstacles */
         if (c == CELL_WALL)
             return true;
@@ -354,6 +356,84 @@ static bool is_deadly(const Game *g, int x, int y)
         return !(t.x == x && t.y == y);
     }
     return false;
+}
+
+/*
+ * The Demon Father snake (final level). Every step he looks at the ways he can go and
+ * picks the one that is farthest from the player's head, measured as the number of moves
+ * the player would need (a breadth-first search), and that does not lead into a dead end.
+ * He rests on one of every BOSS3_FOE_PER steps, so the player is a little faster.
+ */
+static void foe_move(Game *g)
+{
+    int w = g->width, h = g->height;
+    int *dist = malloc((size_t)(w * h) * sizeof *dist);
+    int *queue = malloc((size_t)(w * h) * sizeof *queue);
+    Point head = snake_head(g);
+    int best_score = -1, best = -1, qh = 0, qt = 0;
+    Point tail = g->foe[g->foe_len - 1];
+
+    g->foe_clock++;
+    if (dist == NULL || queue == NULL || g->foe_clock % BOSS3_FOE_PER >= BOSS3_FOE_MOVES) {
+        free(dist);
+        free(queue);
+        return;
+    }
+    for (int i = 0; i < w * h; i++)
+        dist[i] = -1;
+    dist[head.y * w + head.x] = 0;
+    queue[qt++] = head.y * w + head.x;
+    while (qh < qt) {                               /* distance from the player's head to every free cell */
+        int cur = queue[qh++];
+
+        for (int d = 0; d < 4; d++) {
+            Point dd = dir_delta((Dir)d);
+            int nx = cur % w + dd.x, ny = cur / w + dd.y;
+
+            if (!game_in_bounds(g, nx, ny) || dist[ny * w + nx] >= 0)
+                continue;
+            if (g->grid[ny][nx] != CELL_EMPTY && g->grid[ny][nx] != CELL_FOE)
+                continue;
+            dist[ny * w + nx] = dist[cur] + 1;
+            queue[qt++] = ny * w + nx;
+        }
+    }
+    for (int d = 0; d < 4; d++) {
+        Point dd = dir_delta((Dir)d);
+        int nx = g->foe[0].x + dd.x, ny = g->foe[0].y + dd.y;
+        int open = 0, score;
+
+        if ((d + 2) % 4 == (int)g->foe_dir || !game_in_bounds(g, nx, ny))
+            continue;
+        if (g->grid[ny][nx] != CELL_EMPTY && !(nx == tail.x && ny == tail.y))
+            continue;
+        for (int e = 0; e < 4; e++) {               /* how many ways out would he have afterwards? */
+            Point ee = dir_delta((Dir)e);
+
+            if (game_in_bounds(g, nx + ee.x, ny + ee.y) && g->grid[ny + ee.y][nx + ee.x] == CELL_EMPTY)
+                open++;
+        }
+        score = ((dist[ny * w + nx] < 0) ? 200 : dist[ny * w + nx]) * 4 + open * 3 + rand() % 3;
+        if (open == 0)
+            score -= 100;                            /* a dead end */
+        if (score > best_score) {
+            best_score = score;
+            best = d;
+        }
+    }
+    if (best >= 0) {                                 /* move: the tail cell is freed, the new head cell is taken */
+        Point dd = dir_delta((Dir)best);
+
+        g->grid[tail.y][tail.x] = CELL_EMPTY;
+        for (int i = g->foe_len - 1; i > 0; i--)
+            g->foe[i] = g->foe[i - 1];
+        g->foe[0] = (Point){ g->foe[0].x + dd.x, g->foe[0].y + dd.y };
+        g->foe_dir = (Dir)best;
+        for (int i = 0; i < g->foe_len; i++)
+            g->grid[g->foe[i].y][g->foe[i].x] = CELL_FOE;
+    }
+    free(dist);
+    free(queue);
 }
 
 /*
@@ -438,6 +518,12 @@ void game_step(Game *g)
             set_message(g, "Slow-mo ended.");
     }
 
+    if (target == CELL_FOE) {             /* final level: the snake touched the Demon Father */
+        g->state = STATE_WON;
+        g->events |= EV_WIN | EV_CAUGHT;
+        set_message(g, "You caught the Demon Father!");
+        return;
+    }
     if (sword) {                          /* boss level: every sword hurts the Demon King */
         char text[64];
 
@@ -489,6 +575,8 @@ void game_step(Game *g)
         }
         spawn_food(g);
     }
+    if (g->boss_kind == 3)
+        foe_move(g);                      /* the Demon Father runs on */
 }
 
 /* ------------------------------------------------------------------------- */
@@ -518,6 +606,10 @@ static void reset_common(Game *g)
     g->swords_total = 0;
     g->letters_left = 0;
     g->letters_total = 0;
+    g->foe_len = 0;
+    g->foe_dir = DIR_LEFT;
+    g->foe_clock = 0;
+    g->holes = 0;
     memset(g->letter_got, 0, sizeof g->letter_got);
     g->pulse_count = 0;
     g->pulse_on = false;
@@ -599,4 +691,124 @@ void game_reset_boss2(Game *g)
     spawn_obstacles(g, g->width * g->height / 60);
     spawn_pulses(g, BOSS_PULSES);
     spawn_letters(g);
+}
+
+/* True if every cell that is not a hole can still be reached from the snake's head. */
+static bool floor_is_connected(const Game *g)
+{
+    int w = g->width, h = g->height, total = 0, seen = 0, qh = 0, qt = 0;
+    Point head = snake_head(g);
+    char *mark = calloc((size_t)(w * h), 1);
+    int *queue = malloc((size_t)(w * h) * sizeof *queue);
+
+    if (mark == NULL || queue == NULL) {
+        free(mark);
+        free(queue);
+        return false;
+    }
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (g->grid[y][x] != CELL_HOLE)
+                total++;
+    mark[head.y * w + head.x] = 1;
+    queue[qt++] = head.y * w + head.x;
+    while (qh < qt) {
+        int cur = queue[qh++];
+
+        seen++;
+        for (int d = 0; d < 4; d++) {
+            Point dd = dir_delta((Dir)d);
+            int nx = cur % w + dd.x, ny = cur / w + dd.y;
+
+            if (game_in_bounds(g, nx, ny) && !mark[ny * w + nx] && g->grid[ny][nx] != CELL_HOLE) {
+                mark[ny * w + nx] = 1;
+                queue[qt++] = ny * w + nx;
+            }
+        }
+    }
+    free(mark);
+    free(queue);
+    return seen == total;
+}
+
+/* Make a random number of cells vanish: at least 1/BOSS3_HOLE_MIN_DIV and at most 1/BOSS3_HOLE_DIV of all cells. */
+static void spawn_holes(Game *g)
+{
+    int cells = g->width * g->height;
+    int hi = cells / BOSS3_HOLE_DIV, lo = cells / BOSS3_HOLE_MIN_DIV;
+    int want;
+
+    if (lo < 1)
+        lo = 1;
+    if (hi < lo)
+        hi = lo;
+    want = lo + rand() % (hi - lo + 1);
+    for (int i = 0; i < want; i++) {
+        for (int tries = 0; tries < 40; tries++) {      /* never cut the floor into pieces */
+            Point p;
+
+            if (!pick_empty_cell(g, 3, &p))
+                return;
+            g->grid[p.y][p.x] = CELL_HOLE;
+            if (floor_is_connected(g)) {
+                g->holes++;
+                break;
+            }
+            g->grid[p.y][p.x] = CELL_EMPTY;
+        }
+    }
+}
+
+/* The Demon Father starts as far from the snake as possible, lying in a straight line. */
+static void spawn_foe(Game *g)
+{
+    Point head = snake_head(g);
+    int best = -1, bx = 0, by = 0, bd = 0;
+
+    for (int len = BOSS3_FOE_LEN; len >= 3 && best < 0; len--) {
+        for (int y = 0; y < g->height; y++)
+            for (int x = 0; x < g->width; x++)
+                for (int d = 0; d < 4; d++) {
+                    Point dd = dir_delta((Dir)d);
+                    bool ok = true;
+
+                    for (int i = 0; i < len && ok; i++) {            /* head at (x, y), body behind him */
+                        int cx = x - dd.x * i, cy = y - dd.y * i;
+
+                        ok = game_in_bounds(g, cx, cy) && g->grid[cy][cx] == CELL_EMPTY;
+                    }
+                    if (ok && manhattan((Point){ x, y }, head) > best) {
+                        best = manhattan((Point){ x, y }, head);
+                        bx = x;
+                        by = y;
+                        bd = d;
+                    }
+                }
+        if (best >= 0)
+            g->foe_len = len;
+    }
+    if (best < 0)
+        return;
+    {
+        Point dd = dir_delta((Dir)bd);
+
+        g->foe_dir = (Dir)bd;
+        for (int i = 0; i < g->foe_len; i++) {
+            g->foe[i] = (Point){ bx - dd.x * i, by - dd.y * i };
+            g->grid[g->foe[i].y][g->foe[i].x] = CELL_FOE;
+        }
+    }
+}
+
+void game_reset_boss3(Game *g)
+{
+    reset_common(g);
+    g->boss_level = true;
+    g->boss_kind = 3;
+    g->lives = 1;                           /* one mistake and it is over */
+    set_message(g, "Catch the Demon Father! Walls and holes are deadly.");
+
+    snake_init(g);
+    spawn_holes(g);
+    spawn_foe(g);
 }

@@ -49,7 +49,8 @@ typedef struct {
     bool saved_ready;             /* true while saved_game.grid is allocated  */
     bool boss_done;               /* the first boss level (Demon King) was already offered in this run  */
     bool boss2_done;              /* the second boss level (Demon Engineer) was already offered         */
-    int boss_kind;                /* which boss arena is being played / was just played (1 or 2)         */
+    bool boss3_done;              /* the final level (Demon Father) was already offered                  */
+    int boss_kind;                /* which boss arena is being played / was just played (1, 2 or 3)      */
     bool boss_won;
     float scene_time;             /* seconds since the boss opening / ending began */
     StoryKind story;              /* which story is on screen                      */

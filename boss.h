@@ -24,7 +24,10 @@ typedef enum {
     STORY_LOSE,                     /* the snake is beaten and retreats                           */
     STORY2_INTRO,                   /* the Demon Engineer, the Demon King's older brother, appears */
     STORY2_WIN,                     /* PROGRAMMING is complete: build successful, the engineer crashes */
-    STORY2_LOSE                     /* "syntax error": the snake has to try again                  */
+    STORY2_LOSE,                    /* "syntax error": the snake has to try again                  */
+    STORY3_INTRO,                   /* the Demon Father, the real boss, turns into a snake         */
+    STORY3_WIN,                     /* congratulations: the whole game is cleared                  */
+    STORY3_LOSE                     /* keep trying: the game is over, but try again                */
 } StoryKind;
 
 /* What boss_story_cue() asks app.c to play. */
@@ -47,7 +50,7 @@ int boss_story_pages(StoryKind kind);
 int boss_story_text_len(StoryKind kind, int page);
 
 /* The red WARNING animation. t = seconds since it started (0 .. BOSS_WARNING_SEC). */
-void boss_draw_warning(float t, int boss);       /* boss = 1 (Demon King) or 2 (Demon Engineer) */
+void boss_draw_warning(float t, int boss);       /* boss = 1, 2 or 3 (Demon Father) */
 
 /*
  * One page of a story.
@@ -60,6 +63,12 @@ void boss_draw_story(StoryKind kind, int page, float pt, float total, int chars)
 
 /* A sound the page wants between time t0 and t1 (BOSS_CUE_*), or BOSS_CUE_NONE. */
 int boss_story_cue(StoryKind kind, int page, float t0, float t1);
+
+/* A small gold crown on a cell: the head of the Demon Father snake (dir = the way he looks). */
+void boss_draw_crown(float cx, float cy, float size, int dir, float time);
+
+/* Bottom line of the final level: what to do, and what is deadly. */
+void boss_draw_final_hint(const Game *g, float time);
 
 /* One letter tile (a letter of PROGRAMMING) centered at (cx, cy); alpha < 1 for a collected one. */
 void boss_draw_letter(float cx, float cy, float size, char ch, float alpha, float time);

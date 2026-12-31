@@ -34,6 +34,7 @@ static const SongDef SONGS[SONG_COUNT] = {
     { "Turbo Snake",     92, 24,  -2,  1,   1,   3,  0.16f },
     { "Demon King",     138, 16,  -3,  2,   1,   3,  0.19f },
     { "Demon Engineer", 124, 16,   2,  1,   1,   3,  0.18f },
+    { "Demon Father",   148, 16,  -5,  2,   1,   3,  0.19f },
 };
 
 const SongDef *music_song(int id)
