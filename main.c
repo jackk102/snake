@@ -1,79 +1,84 @@
-/*
- * main.c - creates the window and runs the frame loop.
- *
- * Desktop: a normal "while the window is open" loop.
- * Web:     the browser calls our frame function 60 times per second
- *          (emscripten_set_main_loop_arg). The App is passed as an argument,
- *          so even the web version needs no global variables.
- */
+#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
-#include "app.h"
+#include "game.h"
 #include "raylib.h"
 
-#if defined(PLATFORM_WEB)
-#include <emscripten/emscripten.h>
-#endif
+#define CELL 32            /* pixels per map cell */
+#define MAP_W 20
+#define MAP_H 14
 
-/* Read the keyboard once per frame and package it as an Input. */
-static Input read_input(void)
+/* Draw every cell of the map as a colored square. */
+static void draw_map(const Game *g)
 {
-    Input in = { 0 };
-
-    in.digit = -1;
-    in.up    = IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP);
-    in.left  = IsKeyPressed(KEY_A) || IsKeyPressed(KEY_LEFT);
-    in.down  = IsKeyPressed(KEY_S) || IsKeyPressed(KEY_DOWN);
-    in.right = IsKeyPressed(KEY_D) || IsKeyPressed(KEY_RIGHT);
-    in.enter = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
-    in.back  = IsKeyPressed(KEY_ESCAPE);
-    in.pause = IsKeyPressed(KEY_P);
-    in.mute  = IsKeyPressed(KEY_M);
-    in.quit  = IsKeyPressed(KEY_Q);
-    in.tab   = IsKeyPressed(KEY_TAB);
-    in.backspace = IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE);
-
-    int ch;
-    while ((ch = GetCharPressed()) != 0) {      /* typed characters this frame */
-        if (ch >= '0' && ch <= '9')
-            in.digit = ch - '0';
+    for (int y = 0; y < g->height; y++) {
+        for (int x = 0; x < g->width; x++) {
+            Color c = ((x + y) % 2 == 0) ? (Color){ 20, 24, 50, 255 } : (Color){ 26, 30, 60, 255 };
+            switch (g->grid[y][x]) {
+            case CELL_WALL:    c = GRAY;                       break;
+            case CELL_SNAKE:   c = (Color){ 80, 230, 140, 255 }; break;
+            case CELL_FOOD:    c = RED;                        break;
+            case CELL_SPECIAL: c = PURPLE;                     break;
+            default:                                           break;
+            }
+            DrawRectangle(x * CELL, y * CELL + 40, CELL - 1, CELL - 1, c);
+        }
     }
-    return in;
 }
 
-static void run_one_frame(void *arg)
+/* Turn the keyboard into queued turns. */
+static void read_turns(Game *g)
 {
-    App *app = arg;
-    Input in = read_input();
-
-    app_frame(app, &in, GetFrameTime());
+    if (IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP))    game_queue_turn(g, DIR_UP);
+    if (IsKeyPressed(KEY_A) || IsKeyPressed(KEY_LEFT))  game_queue_turn(g, DIR_LEFT);
+    if (IsKeyPressed(KEY_S) || IsKeyPressed(KEY_DOWN))  game_queue_turn(g, DIR_DOWN);
+    if (IsKeyPressed(KEY_D) || IsKeyPressed(KEY_RIGHT)) game_queue_turn(g, DIR_RIGHT);
 }
 
 int main(void)
 {
-    App app;
+    Game game;
+    float acc_ms = 0.0f;
 
     srand((unsigned)time(NULL));
-    InitWindow(SCREEN_W, SCREEN_H, "Neon Snake");
-    InitAudioDevice();
-    SetExitKey(KEY_NULL);               /* Escape pauses the game instead of closing it */
-
-    if (!app_init(&app)) {
-        CloseWindow();
+    if (!game_create(&game, MAP_W, MAP_H))
         return 1;
-    }
+    game_reset(&game);
 
-#if defined(PLATFORM_WEB)
-    emscripten_set_main_loop_arg(run_one_frame, &app, 0, 1);
-#else
+    InitWindow(MAP_W * CELL, MAP_H * CELL + 76, "Neon Snake - simple version");
     SetTargetFPS(60);
-    while (!WindowShouldClose() && !app.want_quit)
-        run_one_frame(&app);
-#endif
+    while (!WindowShouldClose()) {
+        if (game.state == STATE_RUNNING) {
+            read_turns(&game);
+            acc_ms += GetFrameTime() * 1000.0f;
+            while (acc_ms >= (float)game_tick_ms(&game) && game.state == STATE_RUNNING) {
+                acc_ms -= (float)game_tick_ms(&game);
+                game_step(&game);
+            }
+        } else if (IsKeyPressed(KEY_ENTER)) {
+            game_reset(&game);              /* play again */
+            acc_ms = 0.0f;
+        }
 
-    app_shutdown(&app);
-    CloseAudioDevice();
+        BeginDrawing();
+        ClearBackground((Color){ 10, 12, 30, 255 });
+        {
+            char hud[128];
+            snprintf(hud, sizeof hud, "Score %d  Level %d  Lives %d  Length %d  Food %d/%d",
+                     game.score, game.level, game.lives, game.length, game.foods_eaten, WIN_FOODS);
+            DrawText(hud, 10, 10, 20, RAYWHITE);
+        }
+        draw_map(&game);
+        DrawText(game.message, 10, MAP_H * CELL + 44, 20, (Color){ 220, 230, 255, 255 });
+        if (game.state != STATE_RUNNING) {
+            DrawRectangle(0, 120, MAP_W * CELL, 120, (Color){ 0, 0, 0, 190 });
+            DrawText(game.state == STATE_WON ? "YOU WIN!" : "GAME OVER", 200, 140, 50, RAYWHITE);
+            DrawText("Press ENTER to play again", 190, 205, 24, RAYWHITE);
+        }
+        EndDrawing();
+    }
     CloseWindow();
+    game_destroy(&game);
     return 0;
 }
