@@ -2,12 +2,12 @@
 
 A Snake game in C and Raylib (work in progress).
 
-## Status: stage 3 - boosters and levels
+## Status: stage 4 - full desktop game
 
 - [x] Map: `malloc` grid, random food and obstacles
 - [x] Snake movement, collisions, win / lose, play again
 - [x] Boosters (Speed, Size Reducer, Extra Life) and levels
-- [ ] Menu, HUD, particles, sound effects, high score
+- [x] Menu, HUD, particles, sound effects, high score
 - [ ] Generated music and beat-synced stage lights
 - [ ] Rhythm: every key press is rated PERFECT / GOOD / BAD
 - [ ] Browser version (WebAssembly) and final README
